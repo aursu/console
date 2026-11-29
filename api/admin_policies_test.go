@@ -351,7 +351,10 @@ func Test_policyMatchesBucket(t *testing.T) {
         }
     ]
 	}`}, bucket: "test1"},
-			want: false,
+			// The first statement's bare "*" is every resource, as in AWS
+			// IAM: minio/pkg parses it as ResourceARNAll since v3.1.0 (it
+			// matched nothing before), so the policy applies to test1 too.
+			want: true,
 		},
 		{
 			name: "Test4",
