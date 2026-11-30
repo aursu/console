@@ -1,6 +1,6 @@
 # Developing MinIO Console
 
-The MinIO Console requires the [MinIO Server](https://github.com/minio/minio). For development purposes, you also need
+The MinIO Console requires the [MinIO Server](https://github.com/aursu/minio). For development purposes, you also need
 to run both the MinIO Console web app and the MinIO Console server.
 
 ## Running MinIO Console server
@@ -50,23 +50,16 @@ This will regenerate all the static assets that will be served by MinIO.
 In the parent folder of where you cloned this `console` repository, clone the MinIO Repository
 
 ```shell
-git clone https://github.com/minio/minio.git
+git clone https://github.com/aursu/minio.git
 ```
 
 ### 2. Update `go.mod` to use your local version
 
-In the MinIO repository open `go.mod` and after the first `require()` directive add a `replace()` directive
+The MinIO repository's `go.mod` already replaces `github.com/minio/console` with a commit of `aursu/console`. Point
+that replace at your local checkout instead (a second `replace` line for the same module would be an error):
 
-```
-...
-)
-
-replace (
-github.com/minio/console => "../console"
-)
-
-require (
-...
+```shell
+go mod edit -replace github.com/minio/console=../console
 ```
 
 ### 3. Build `MinIO`

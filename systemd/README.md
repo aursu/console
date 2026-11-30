@@ -6,7 +6,7 @@ Systemd script for MinIO Console.
 
 - Systemd script is configured to run the binary from /usr/local/bin/.
 - Systemd script is configured to run the binary as `console-user`, make sure you create this user prior using service script.
-- Download the binary. Find the relevant links for the binary https://github.com/minio/console#binary-releases.
+- Build the binary from source (`make console`, see [DEVELOPMENT.md](../DEVELOPMENT.md)) and copy it to `/usr/local/bin/console`. This fork publishes no console binaries: the console ships inside the [`aursu/minio`](https://github.com/aursu/minio) server.
 
 ## Create the Environment configuration file
 
@@ -31,20 +31,20 @@ EOT
 
 ## Systemctl
 
-Download `minio-console.service` in  `/etc/systemd/system/`
+Download `console.service` into `/etc/systemd/system/`
 
 ```
-( cd /etc/systemd/system/; curl -O https://raw.githubusercontent.com/minio/console/master/systemd/minio-console.service )
+( cd /etc/systemd/system/; curl -O https://raw.githubusercontent.com/aursu/console/master/systemd/console.service )
 ```
 
 Enable startup on boot
 
 ```
-systemctl enable minio-console.service
+systemctl enable console.service
 ```
 
 ## Note
 
-- Replace ``User=console-user`` and ``Group=console-user`` in minio-console.service file with your local setup.
+- Replace ``User=console-user`` and ``Group=console-user`` in the `console.service` file with your local setup.
 - Ensure that ``CONSOLE_PBKDF_PASSPHRASE`` and ``CONSOLE_PBKDF_SALT`` are set to appropriate values.
 - Ensure that ``CONSOLE_MINIO_SERVER`` is set to appropriate server endpoint.

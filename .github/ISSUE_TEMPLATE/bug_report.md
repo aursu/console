@@ -1,15 +1,17 @@
 ---
 name: Bug report
-about: Create a report to help us improve
+about: Report a bug or regression in aursu/console
 title: ''
 labels: community, triage
 assignees: ''
 
 ---
 
-## NOTE
+## IMPORTANT NOTES
 
-Please subscribe to our [paid subscription plans](https://min.io/pricing) for 24x7 support from our Engineering team.
+- **Fork Repository:** Issues here apply to the [`aursu/console`](https://github.com/aursu/console) fork, the console embedded in [`aursu/minio`](https://github.com/aursu/minio) (`ghcr.io/aursu/minio` images and source builds).
+- **Security Vulnerabilities:** Do **not** report security vulnerabilities in public issues. See [`SECURITY.md`](https://github.com/aursu/console/blob/master/SECURITY.md) or email `alexander.ursu@gmail.com`.
+- **Support:** Issues are triaged and addressed on a best-effort maintainer basis under the AGPLv3 license (no SLA/SLO).
 
 <!--- Provide a general summary of the issue in the title above -->
 

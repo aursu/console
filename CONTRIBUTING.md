@@ -1,11 +1,11 @@
-# MinIO Console Server Contribution Guide [![Slack](https://slack.min.io/slack?type=svg)](https://slack.min.io)
+# MinIO Console Server Contribution Guide
 
 This is a REST portal server created using [go-swagger](https://github.com/go-swagger/go-swagger)
 
 The API handlers are created using a YAML definition located in `swagger.YAML`.
 
 To add new api, the YAML file needs to be updated with all the desired apis using
-the [Swagger Basic Structure](https://swagger.io/docs/specification/2-0/basic-structure/), this includes paths,
+the [Swagger Basic Structure](https://swagger.io/docs/specification/v2_0/basic-structure/), this includes paths,
 parameters, definitions, tags, etc.
 
 ## Generate server from YAML
@@ -42,7 +42,7 @@ go test ./api
 
 ## Commit changes
 
-After verification, commit your changes. This is a [great post](https://chris.beams.io/posts/git-commit/) on how to
+After verification, commit your changes. This is a [great post](https://cbea.ms/git-commit/) on how to
 write useful commit messages
 
 ```
@@ -60,7 +60,7 @@ $ git push origin my-new-feature
 ### Create a Pull Request
 
 Pull requests can be created via GitHub. Refer
-to [this document](https://help.github.com/articles/creating-a-pull-request/) for detailed steps on how to create a pull
+to [this document](https://docs.github.com/en/pull-requests/how-tos/create-pull-requests/creating-a-pull-request) for detailed steps on how to create a pull
 request. After a Pull Request gets peer reviewed and approved, it will be merged.
 
 ## FAQs
@@ -79,5 +79,5 @@ To remove a dependency
 ### What are the coding guidelines for console?
 
 ``console`` is fully conformant with Golang style.
-Refer: [Effective Go](https://github.com/golang/go/wiki/CodeReviewComments) article from Golang project. If you observe
-offending code, please feel free to send a pull request or ping us on [Slack](https://slack.min.io).
+Refer: [Effective Go](https://go.dev/wiki/CodeReviewComments) article from Golang project. If you observe
+offending code, please feel free to send a pull request.
