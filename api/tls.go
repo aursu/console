@@ -18,6 +18,7 @@ package api
 
 import (
 	"net/http"
+	"strings"
 )
 
 type ConsoleTransport struct {
@@ -27,8 +28,12 @@ type ConsoleTransport struct {
 
 func (t *ConsoleTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if t.ClientIP != "" {
-		// Do not set an empty x-forwarded-for
-		req.Header.Add(xForwardedFor, t.ClientIP)
+		// MinIO reads the client address from the one forwarding header it is
+		// configured to trust (api trusted_proxy_header), so set all three.
+		// Set, not Add: the request is the console's own.
+		req.Header.Set(xForwardedFor, t.ClientIP)
+		req.Header.Set(xRealIP, t.ClientIP)
+		req.Header.Set(forwarded, forwardedFor(t.ClientIP))
 	}
 	return t.Transport.RoundTrip(req)
 }
@@ -48,4 +53,13 @@ func PrepareConsoleHTTPClient(clientIP string) *http.Client {
 	return &http.Client{
 		Transport: PrepareSTSClientTransport(clientIP),
 	}
+}
+
+// forwardedFor returns the "for" parameter of a Forwarded element for an IP
+// address; IPv6 is bracketed and quoted (RFC 7239, section 6).
+func forwardedFor(addr string) string {
+	if !strings.ContainsRune(addr, ':') {
+		return "for=" + addr
+	}
+	return `for="[` + strings.Trim(addr, "[]") + `]"`
 }
