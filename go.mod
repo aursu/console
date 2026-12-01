@@ -167,3 +167,5 @@ require (
 	gopkg.in/ini.v1 v1.67.3 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
+
+replace github.com/minio/mc => github.com/aursu/mc v0.0.0-20261130204213-e95ae707b0ec
