@@ -8,8 +8,8 @@ github.com/VividCortex/ewma v1.2.0 h1:f58SaIzcDXrSy3kWaHNvuJgJ3Nmz59Zji6XoJR/q1o
 github.com/VividCortex/ewma v1.2.0/go.mod h1:nz4BbCtbLyFDeC9SUHbtcT5644juEuWfUAUnGx7j5l4=
 github.com/acarl005/stripansi v0.0.0-20180116102854-5a71ef0e047d h1:licZJFw2RwpHMqeKTCYkitsPqHNxTmd4SNR5r94FGM8=
 github.com/acarl005/stripansi v0.0.0-20180116102854-5a71ef0e047d/go.mod h1:asat636LX7Bqt5lYEZ27JNDcqxfjdBQuJ/MM4CN/Lzo=
-github.com/aursu/mc v0.0.0-20261130204213-e95ae707b0ec h1:2EuVTHna5ZIvczZsvxkXrkGOtLxe47sqFFd/yXak9rs=
-github.com/aursu/mc v0.0.0-20261130204213-e95ae707b0ec/go.mod h1:nYGBTO5+jFaITEEfWzpJUAV3k49Kcbac0sPD5M51VOw=
+github.com/aursu/mc v0.0.0-20261201081516-19557a5cc83a h1:zCWlGh4DE9p7tthlrHtHviMtGfjcuFNcaakt+UoeU9Q=
+github.com/aursu/mc v0.0.0-20261201081516-19557a5cc83a/go.mod h1:jADldMabDY4lN4/yr8LjIcVRJFucBWq27h4jUahtZjg=
 github.com/aymanbagabas/go-osc52/v2 v2.0.1 h1:HwpRHbFMcZLEVr42D4p7XBqjyuxQH5SMiErDT4WkJ2k=
 github.com/aymanbagabas/go-osc52/v2 v2.0.1/go.mod h1:uYgXzlJ7ZpABp8OJ+exZzJJhRNQ2ASbcXHWsFqH8hp8=
 github.com/aymanbagabas/go-udiff v0.2.0 h1:TK0fH4MteXUDspT88n8CKzvK0X9O2xu9yQjWpi6yML8=
