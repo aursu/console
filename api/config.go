@@ -91,11 +91,20 @@ type MinIOConfig struct {
 	OpenIDProviders oauth2.OpenIDPCfg
 }
 
+// GlobalMinIOConfig is the application configuration a MinIO server sets
+// before it starts the console.
+//
+// Deprecated: use SetMinIOConfig, which may also be called while the
+// console serves requests. A server that assigns this variable must do it
+// before the console starts and never again; it is read only when
+// SetMinIOConfig has not been called (fork note 26).
+var GlobalMinIOConfig MinIOConfig
+
 // minIOConfigValue is the application configuration passed in from the MinIO
-// server. The server may replace it while the console serves requests (an
-// OpenID provider initialized after the console started, aursu/minio note
-// 110), so it is a pointer replaced as a whole and read without a lock;
-// a configuration is never changed in place.
+// server through SetMinIOConfig. The server may replace it while the console
+// serves requests (an OpenID provider initialized after the console started,
+// aursu/minio note 110), so it is a pointer replaced as a whole and read
+// without a lock; a configuration is never changed in place.
 var minIOConfigValue atomic.Pointer[MinIOConfig]
 
 // SetMinIOConfig sets the configuration passed in from the MinIO server. It
@@ -105,13 +114,13 @@ func SetMinIOConfig(c MinIOConfig) {
 	minIOConfigValue.Store(&c)
 }
 
-// minIOConfig returns the configuration passed in from the MinIO server, or
-// an empty one before it is set.
+// minIOConfig returns the configuration passed in from the MinIO server:
+// the one set through SetMinIOConfig, or else GlobalMinIOConfig.
 func minIOConfig() MinIOConfig {
 	if c := minIOConfigValue.Load(); c != nil {
 		return *c
 	}
-	return MinIOConfig{}
+	return GlobalMinIOConfig
 }
 
 func getMinIOServer() string {

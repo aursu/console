@@ -35,7 +35,20 @@ func TestSetMinIOConfigWhileServing(t *testing.T) {
 		t.Fatalf("providers before the server set any: %v", got)
 	}
 
+	// A server that still assigns the deprecated variable before the
+	// console starts.
+	saved := GlobalMinIOConfig
+	t.Cleanup(func() { GlobalMinIOConfig = saved })
+	GlobalMinIOConfig = MinIOConfig{OpenIDProviders: oauth2.OpenIDPCfg{"old": {DisplayName: "provider old"}}}
+	if _, ok := minIOConfig().OpenIDProviders["old"]; !ok {
+		t.Fatal("GlobalMinIOConfig not read when SetMinIOConfig was not called")
+	}
+
+	// SetMinIOConfig takes precedence over the variable.
 	SetMinIOConfig(MinIOConfig{})
+	if len(minIOConfig().OpenIDProviders) != 0 {
+		t.Fatal("GlobalMinIOConfig read after SetMinIOConfig")
+	}
 
 	var readers sync.WaitGroup
 	stop := make(chan struct{})
