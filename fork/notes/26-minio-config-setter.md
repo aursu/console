@@ -19,7 +19,7 @@ The SSO integration test sets it with `SetMinIOConfig`.
 ## Why
 
 The MinIO server builds the console's OpenID providers when the console
-starts. aursu/minio note 110 lets the server start while its OpenID
+starts. aursu/minio note 111 lets the server start while its OpenID
 provider does not answer and initialize OpenID later; the console of such
 a server then has no SSO providers. To give them to a running console the
 server must set the configuration again while the login handlers read it.
@@ -27,7 +27,7 @@ With a plain variable that is a data race (a struct with a map, read on
 every login). The atomic pointer makes the replacement safe without a lock
 on the login path.
 
-Measured on the server side (aursu/minio note 110): a server started while
+Measured on the server side (aursu/minio note 111): a server started while
 the provider was down answered `/api/v1/login` with `loginStrategy: form`
 after the provider was back; after a restart, `redirect` with the SSO rule.
 
@@ -49,7 +49,7 @@ after the provider was back; after a restart, `redirect` with the SSO rule.
 A server that assigns `GlobalMinIOConfig` before the console starts
 (aursu/minio up to `master` `35217bd1e`) works unchanged: builds and serves
 the providers it assigned. To set them again later (aursu/minio #159,
-note 110) the server must call `SetMinIOConfig`, which takes precedence.
+note 111) the server must call `SetMinIOConfig`, which takes precedence.
 
 ## Tests (build server, golang:1.27.4)
 

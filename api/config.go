@@ -103,7 +103,7 @@ var GlobalMinIOConfig MinIOConfig
 // minIOConfigValue is the application configuration passed in from the MinIO
 // server through SetMinIOConfig. The server may replace it while the console
 // serves requests (an OpenID provider initialized after the console started,
-// aursu/minio note 110), so it is a pointer replaced as a whole and read
+// aursu/minio note 111), so it is a pointer replaced as a whole and read
 // without a lock; a configuration is never changed in place.
 var minIOConfigValue atomic.Pointer[MinIOConfig]
 
