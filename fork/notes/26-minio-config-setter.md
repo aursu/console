@@ -10,10 +10,9 @@ over an `atomic.Pointer[MinIOConfig]`, take over from `api.GlobalMinIOConfig`
 (`api/user_login.go`: login details, OAuth2 login) and the logout handler
 (`api/user_logout.go`) read the OpenID providers through `minIOConfig()`.
 A configuration is replaced as a whole; the caller must not change one (its
-maps) after passing it. Before it is set, `minIOConfig()` returns an empty
-configuration… unless the server assigned `GlobalMinIOConfig`:
-`minIOConfig()` returns the value set through `SetMinIOConfig`, else the
-variable.
+maps) after passing it. `minIOConfig()` returns the value set through
+`SetMinIOConfig`; until it is called, `GlobalMinIOConfig` — empty unless
+the server assigned it.
 
 The SSO integration test sets it with `SetMinIOConfig`.
 
