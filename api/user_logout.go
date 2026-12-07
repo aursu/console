@@ -97,7 +97,7 @@ func logoutFromIDPProvider(r *http.Request, state string) error {
 	if err != nil {
 		return err
 	}
-	providerCfg := GlobalMinIOConfig.OpenIDProviders[requestItems.IDPName]
+	providerCfg := minIOConfig().OpenIDProviders[requestItems.IDPName]
 	refreshToken, err := r.Cookie("idp-refresh-token")
 	if err != nil {
 		return err

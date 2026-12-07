@@ -23,6 +23,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/minio/console/pkg/auth/idp/oauth2"
@@ -90,9 +91,28 @@ type MinIOConfig struct {
 	OpenIDProviders oauth2.OpenIDPCfg
 }
 
-// GlobalMinIOConfig is the global application configuration passed in from the
-// MinIO server.
-var GlobalMinIOConfig MinIOConfig
+// minIOConfigValue is the application configuration passed in from the MinIO
+// server. The server may replace it while the console serves requests (an
+// OpenID provider initialized after the console started, aursu/minio note
+// 110), so it is a pointer replaced as a whole and read without a lock;
+// a configuration is never changed in place.
+var minIOConfigValue atomic.Pointer[MinIOConfig]
+
+// SetMinIOConfig sets the configuration passed in from the MinIO server. It
+// may be called again while the console runs; the caller must not change a
+// configuration (its maps) after passing it.
+func SetMinIOConfig(c MinIOConfig) {
+	minIOConfigValue.Store(&c)
+}
+
+// minIOConfig returns the configuration passed in from the MinIO server, or
+// an empty one before it is set.
+func minIOConfig() MinIOConfig {
+	if c := minIOConfigValue.Load(); c != nil {
+		return *c
+	}
+	return MinIOConfig{}
+}
 
 func getMinIOServer() string {
 	return strings.TrimSpace(env.Get(ConsoleMinIOServer, "http://localhost:9000"))
