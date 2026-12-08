@@ -68,9 +68,9 @@ func initConsoleServer(consoleIDPURL string) (*api.Server, error) {
 	consoleAPI := operations.NewConsoleAPI(swaggerSpec)
 	consoleAPI.Logger = noLog
 
-	api.GlobalMinIOConfig = api.MinIOConfig{
+	api.SetMinIOConfig(api.MinIOConfig{
 		OpenIDProviders: pcfg,
-	}
+	})
 
 	server := api.NewServer(consoleAPI)
 	// register all APIs
