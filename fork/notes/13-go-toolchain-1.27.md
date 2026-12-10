@@ -73,6 +73,16 @@ to come before or with 2.1 (server → full console).
   `DeepEqual` is true; on 1.27.4 the type is `*time.parseDurationError`
   and it is false. The product code is unaffected.
 
+> **Correction, 2026-12-10.** The `Test_shareObject` item above, the message
+> of commit [`ead1bae0`](https://github.com/aursu/console/commit/ead1bae066a4cdb244535e2feac1eded134bb65a)
+> and the comment in `api/user_objects_test.go` said that the error type
+> changed in Go 1.27. It changed in **Go 1.26**. `time.ParseDuration("invalid")`
+> returns `*errors.errorString` in the `golang:1.25.0` image and
+> `*time.parseDurationError` in `golang:1.26.0`; the type first appears in
+> `src/time/format.go` of 1.26.0 (checked 2026-12-10). The comparison above,
+> 1.23.6 against 1.27.4, stays true; only the release named was wrong. The
+> test comment is corrected; the merged commit message stays as it is.
+
 ## Why not the obvious alternatives
 
 - **Pin the matrix to `1.27.4`.** That would keep a second copy of the
