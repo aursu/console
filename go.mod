@@ -168,4 +168,4 @@ require (
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
 
-replace github.com/minio/mc => github.com/aursu/mc v0.0.0-20261209112814-3f69bc89b5d4
+replace github.com/minio/mc => github.com/aursu/mc v0.0.0-20261210010800-c07ce5011649
