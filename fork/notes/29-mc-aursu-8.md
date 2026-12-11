@@ -10,6 +10,12 @@ to **`RELEASE.2026-12-11T18-12-32Z.aursu.8`** (`0cb64b14`,
 requirements: `golang.org/x/net` v0.63.0 → v0.64.0 and
 `golang.org/x/crypto` v0.59.0 → v0.60.0; `go.sum` follows.
 
+`toolchain` moves from go1.27.4 to **go1.27.5**. The console's CI takes
+its Go from that line (note 14); its govulncheck job reports for go1.27.4
+the six standard library vulnerabilities fixed in go1.27.5 (GO-2026-7037,
+-7038, -7039, -7049, -7051, -7052), as the server's did before its #198.
+The server builds the console with its own toolchain, go1.27.5 since #198.
+
 ## Why
 
 The console stays on the same mc release as the server and `/usr/bin/mc`
