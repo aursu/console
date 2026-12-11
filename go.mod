@@ -2,7 +2,7 @@ module github.com/minio/console
 
 go 1.26.0
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	github.com/blang/semver/v4 v4.0.0
@@ -37,8 +37,8 @@ require (
 	github.com/stretchr/testify v1.12.1
 	github.com/tidwall/gjson v1.18.0 // indirect
 	github.com/unrolled/secure v1.18.0
-	golang.org/x/crypto v0.59.0
-	golang.org/x/net v0.63.0
+	golang.org/x/crypto v0.60.0
+	golang.org/x/net v0.64.0
 	golang.org/x/oauth2 v0.38.0
 	// Added to include security fix for
 	// https://github.com/golang/go/issues/56152
@@ -168,4 +168,4 @@ require (
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
 
-replace github.com/minio/mc => github.com/aursu/mc v0.0.0-20261210010800-c07ce5011649
+replace github.com/minio/mc => github.com/aursu/mc v0.0.0-20261211180928-0cb64b14f0b7
