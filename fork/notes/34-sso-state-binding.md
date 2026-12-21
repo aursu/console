@@ -79,6 +79,9 @@ Measured on aursu.19 with Keycloak (aursu/minio workspace, C5 phase 0):
   - the callback without the cookie, or with another one, is refused
     with a state error;
   - with the browser's cookie it reaches the code exchange.
+- **`sso-integration/sso_test.go`**: its HTTP client now keeps cookies,
+  as a browser does. Without a jar it sent the callback without the
+  `sso-state` cookie, and the SSO Integration Test failed.
 - **Live with Keycloak 26.8.2** (aursu/minio workspace,
   `tools/aursu20-phase0/c5/`), aursu.19 against the branch:
 
