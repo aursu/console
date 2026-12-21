@@ -24,6 +24,7 @@ import (
 	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -74,6 +75,20 @@ type TokenClaims struct {
 	STSIssuedAt  int64 `json:"stsIat,omitempty"`
 	STSExpiresAt int64 `json:"stsExp,omitempty"`
 	SessionStart int64 `json:"sessStart,omitempty"`
+	// The token revoke type the session's STS credentials were issued
+	// with, unique to the session: the logout revokes it on the server
+	// (fork note 33). Empty for sessions the console did not sign in.
+	RevokeType string `json:"trt,omitempty"`
+}
+
+// NewSessionRevokeType returns a token revoke type for one console session
+// (fork note 33).
+func NewSessionRevokeType() (string, error) {
+	b, err := sioutil.Random(8)
+	if err != nil {
+		return "", err
+	}
+	return "console-" + hex.EncodeToString(b), nil
 }
 
 // RefreshClaims is the content of the idp-refresh-token cookie: the IdP's
@@ -132,12 +147,19 @@ func SessionTokenAuthenticate(token string) (*TokenClaims, error) {
 // NewEncryptedTokenForClient generates a new session token with claims based on the provided STS credentials, first
 // encrypts the claims and the sign them
 func NewEncryptedTokenForClient(credentials *credentials.Value, accountAccessKey string, features *SessionFeatures) (string, error) {
+	return NewEncryptedTokenForSession(credentials, accountAccessKey, features, "")
+}
+
+// NewEncryptedTokenForSession is NewEncryptedTokenForClient for a session
+// whose STS credentials were issued with revokeType (fork note 33).
+func NewEncryptedTokenForSession(credentials *credentials.Value, accountAccessKey string, features *SessionFeatures, revokeType string) (string, error) {
 	if credentials != nil {
 		tokenClaims := &TokenClaims{
 			STSAccessKeyID:     credentials.AccessKeyID,
 			STSSecretAccessKey: credentials.SecretAccessKey,
 			STSSessionToken:    credentials.SessionToken,
 			AccountAccessKey:   accountAccessKey,
+			RevokeType:         revokeType,
 		}
 		if features != nil {
 			tokenClaims.HideMenu = features.HideMenu
@@ -157,7 +179,7 @@ func NewEncryptedTokenForClient(credentials *credentials.Value, accountAccessKey
 // NewEncryptedTokenForOpenID is NewEncryptedTokenForClient for an OpenID
 // session that can be renewed: the claims also hold when the credentials
 // were issued and expire, and when the user signed in (fork note 32).
-func NewEncryptedTokenForOpenID(credentials *credentials.Value, issuedAt, sessionStart time.Time) (*TokenClaims, string, error) {
+func NewEncryptedTokenForOpenID(credentials *credentials.Value, issuedAt, sessionStart time.Time, revokeType string) (*TokenClaims, string, error) {
 	if credentials == nil {
 		return nil, "", errors.New("provided credentials are empty")
 	}
@@ -171,6 +193,7 @@ func NewEncryptedTokenForOpenID(credentials *credentials.Value, issuedAt, sessio
 		STSIssuedAt:        issuedAt.Unix(),
 		STSExpiresAt:       credentials.Expiration.Unix(),
 		SessionStart:       sessionStart.Unix(),
+		RevokeType:         revokeType,
 	}
 	encryptedClaims, err := encryptClaims(tokenClaims)
 	if err != nil {

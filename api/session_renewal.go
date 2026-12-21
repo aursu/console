@@ -166,6 +166,9 @@ func renewSession(r *http.Request, rc *auth.RefreshClaims, claims *auth.TokenCla
 	if err != nil {
 		return nil, err
 	}
+	// The renewed credentials keep the session's token revoke type, so that
+	// the logout revokes them too (fork note 33).
+	provider.RevokeType = claims.RevokeType
 	issued := time.Now()
 	creds, err := provider.Renew(ctx, rc.RefreshToken, providerCfg.RoleArn, longest).GetWithContext(&credentials.CredContext{Client: client})
 	if err != nil {

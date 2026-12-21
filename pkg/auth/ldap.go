@@ -23,13 +23,15 @@ import (
 )
 
 // GetCredentialsFromLDAP authenticates the user against MinIO when the LDAP integration is enabled
-// if the authentication succeed *credentials.Login object is returned and we continue with the normal STSAssumeRole flow
-func GetCredentialsFromLDAP(client *http.Client, endpoint, ldapUser, ldapPassword string) (*credentials.Credentials, error) {
+// if the authentication succeed *credentials.Login object is returned and we continue with the normal STSAssumeRole flow.
+// The STS credentials are issued with the session's token revoke type (fork note 33).
+func GetCredentialsFromLDAP(client *http.Client, endpoint, ldapUser, ldapPassword, revokeType string) (*credentials.Credentials, error) {
 	creds := credentials.New(&credentials.LDAPIdentity{
-		Client:       client,
-		STSEndpoint:  endpoint,
-		LDAPUsername: ldapUser,
-		LDAPPassword: ldapPassword,
+		Client:          client,
+		STSEndpoint:     endpoint,
+		LDAPUsername:    ldapUser,
+		LDAPPassword:    ldapPassword,
+		TokenRevokeType: revokeType,
 	})
 	return creds, nil
 }
