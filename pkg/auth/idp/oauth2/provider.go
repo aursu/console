@@ -32,7 +32,6 @@ import (
 	"github.com/minio/console/pkg/auth/utils"
 	"github.com/minio/minio-go/v7/pkg/credentials"
 	"github.com/minio/minio-go/v7/pkg/set"
-	"github.com/minio/pkg/v3/env"
 	"golang.org/x/crypto/pbkdf2"
 	"golang.org/x/oauth2"
 	xoauth2 "golang.org/x/oauth2"
@@ -269,16 +268,64 @@ type User struct {
 // flow state generation and verification.
 type StateKeyFunc func() []byte
 
-// VerifyIdentity will contact the configured IDP to the user identity based on the authorization code and state
-// if the user is valid, then it will contact MinIO to get valid sts credentials based on the identity provided by the IDP
-func (client *Provider) VerifyIdentity(ctx context.Context, code, state, roleARN string, keyFunc StateKeyFunc) (*credentials.Credentials, error) {
-	// verify the provided state is valid (prevents CSRF attacks)
-	if err := validateOauth2State(state, keyFunc); err != nil {
-		return nil, err
+// minSTSDuration is the shortest STS session the server issues.
+const minSTSDuration = 15 * time.Minute
+
+// stsDuration is the lifetime to ask for a session's STS credentials,
+// given the expiry of the IdP's tokens. A session with a refresh token is
+// renewed by the console (fork note 32): its credentials live as long as
+// the IdP's tokens, so that the IdP's end of the session reaches the
+// console within one lifetime, and longest bounds them. Without a refresh
+// token, as before: CONSOLE_STS_DURATION if it is set, else the IdP's
+// tokens, at most 12h.
+func stsDuration(tokenExpiry, now time.Time, renewable bool, longest time.Duration) time.Duration {
+	expiration := 12 * time.Hour
+	if renewable {
+		expiration = longest
+	} else if d, ok := token.ConsoleSTSDurationFromEnv(); ok {
+		return max(d, minSTSDuration)
 	}
+	if exp := tokenExpiry.Sub(now); exp < expiration {
+		expiration = exp
+	}
+	// Minimum duration in S3 spec is 15 minutes, do not bother returning
+	// an error to the user and force the minimum duration instead
+	return max(expiration, minSTSDuration)
+}
+
+// webIdentityToken is the STS request's token for the IdP's tokens.
+func (client *Provider) webIdentityToken(oauth2Token *xoauth2.Token, expiration time.Duration) (*credentials.WebIdentityToken, error) {
+	idToken, ok := oauth2Token.Extra("id_token").(string)
+	if !ok || idToken == "" {
+		return nil, errors.New("missing id_token")
+	}
+	token := &credentials.WebIdentityToken{
+		Token:  idToken,
+		Expiry: int(expiration.Seconds()),
+	}
+	if client.UserInfo { // look for access_token only if userinfo is requested.
+		accessToken := oauth2Token.Extra("access_token")
+		if accessToken == nil {
+			return nil, errors.New("missing access_token")
+		}
+		token.AccessToken = accessToken.(string)
+		refreshToken := oauth2Token.Extra("refresh_token")
+		if refreshToken != nil {
+			token.RefreshToken = refreshToken.(string)
+		} else { //nolint:revive,staticcheck
+			// TODO in Nov 2026 : add an error when the refresh token is not found.
+			// This is not done yet because users may not have access_offline scope
+			// and this may break their deployments
+		}
+	}
+	return token, nil
+}
+
+// stsCredentials asks the server for STS credentials with the IdP's tokens
+// that getToken returns.
+func (client *Provider) stsCredentials(roleARN string, getToken func() (*xoauth2.Token, error), longest time.Duration) *credentials.Credentials {
 	getWebTokenExpiry := func() (*credentials.WebIdentityToken, error) {
-		customCtx := context.WithValue(ctx, oauth2.HTTPClient, client.client)
-		oauth2Token, err := client.oauth2Config.Exchange(customCtx, code)
+		oauth2Token, err := getToken()
 		if err != nil {
 			return nil, err
 		}
@@ -286,65 +333,43 @@ func (client *Provider) VerifyIdentity(ctx context.Context, code, state, roleARN
 			return nil, errors.New("invalid token")
 		}
 		client.RefreshToken = oauth2Token.RefreshToken
-
-		envStsDuration := env.Get(token.ConsoleSTSDuration, "")
-		stsDuration, err := time.ParseDuration(envStsDuration)
-
-		expiration := 12 * time.Hour
-
-		if err == nil && stsDuration > 0 {
-			expiration = stsDuration
-		} else {
-			// Use the expiration configured in the token itself if it is closer than the configured value
-			if exp := oauth2Token.Expiry.Sub(time.Now().UTC()); exp < expiration {
-				expiration = exp
-			}
-		}
-
-		// Minimum duration in S3 spec is 15 minutes, do not bother returning
-		// an error to the user and force the minimum duration instead
-		if expiration < 900*time.Second {
-			expiration = 900 * time.Second
-		}
-
-		idToken := oauth2Token.Extra("id_token")
-		if idToken == nil {
-			return nil, errors.New("missing id_token")
-		}
-		token := &credentials.WebIdentityToken{
-			Token:  idToken.(string),
-			Expiry: int(expiration.Seconds()),
-		}
-		if client.UserInfo { // look for access_token only if userinfo is requested.
-			accessToken := oauth2Token.Extra("access_token")
-			if accessToken == nil {
-				return nil, errors.New("missing access_token")
-			}
-			token.AccessToken = accessToken.(string)
-			refreshToken := oauth2Token.Extra("refresh_token")
-			if refreshToken != nil {
-				token.RefreshToken = refreshToken.(string)
-			} else { //nolint:revive,staticcheck
-				// TODO in Nov 2026 : add an error when the refresh token is not found.
-				// This is not done yet because users may not have access_offline scope
-				// and this may break their deployments
-			}
-
-		}
-		return token, nil
+		expiration := stsDuration(oauth2Token.Expiry, time.Now().UTC(), client.RefreshToken != "", longest)
+		return client.webIdentityToken(oauth2Token, expiration)
 	}
-	stsEndpoint := GetSTSEndpoint()
-
-	sts := credentials.New(&credentials.STSWebIdentity{
+	return credentials.New(&credentials.STSWebIdentity{
 		Client:              client.client,
-		STSEndpoint:         stsEndpoint,
+		STSEndpoint:         GetSTSEndpoint(),
 		GetWebIDTokenExpiry: getWebTokenExpiry,
 		RoleARN:             roleARN,
 	})
-	return sts, nil
 }
 
-// VerifyIdentityForOperator will contact the configured IDP and validate the user identity based on the authorization code and state
+// VerifyIdentity will contact the configured IDP to the user identity based on the authorization code and state
+// if the user is valid, then it will contact MinIO to get valid sts credentials based on the identity provided by the IDP
+func (client *Provider) VerifyIdentity(ctx context.Context, code, state, roleARN string, keyFunc StateKeyFunc) (*credentials.Credentials, error) {
+	// verify the provided state is valid (prevents CSRF attacks)
+	if err := validateOauth2State(state, keyFunc); err != nil {
+		return nil, err
+	}
+	exchange := func() (*xoauth2.Token, error) {
+		customCtx := context.WithValue(ctx, oauth2.HTTPClient, client.client)
+		return client.oauth2Config.Exchange(customCtx, code)
+	}
+	return client.stsCredentials(roleARN, exchange, token.GetConsoleSTSDuration()), nil
+}
+
+// Renew exchanges the IdP's refresh token for new tokens and returns STS
+// credentials for them that live at most longest (fork note 32). After
+// the credentials are retrieved, client.RefreshToken holds the refresh
+// token to keep: the IdP's new one, or the old one if it sent none.
+func (client *Provider) Renew(ctx context.Context, refreshToken, roleARN string, longest time.Duration) *credentials.Credentials {
+	refresh := func() (*xoauth2.Token, error) {
+		customCtx := context.WithValue(ctx, oauth2.HTTPClient, client.client)
+		return client.oauth2Config.TokenSource(customCtx, &xoauth2.Token{RefreshToken: refreshToken}).Token()
+	}
+	return client.stsCredentials(roleARN, refresh, longest)
+}
+
 func (client *Provider) VerifyIdentityForOperator(ctx context.Context, code, state string, keyFunc StateKeyFunc) (*xoauth2.Token, error) {
 	// verify the provided state is valid (prevents CSRF attacks)
 	if err := validateOauth2State(state, keyFunc); err != nil {

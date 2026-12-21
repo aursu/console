@@ -17,7 +17,9 @@
 package auth
 
 import (
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/minio/minio-go/v7/pkg/credentials"
 	"github.com/stretchr/testify/assert"
@@ -79,4 +81,58 @@ func TestSessionTokenValid(t *testing.T) {
 	funcAssert.Equal(true, IsSessionTokenValid(goodToken))
 	// Test-2 : SessionTokenAuthenticate() provided token is invalid
 	funcAssert.Equal(false, IsSessionTokenValid(badToken))
+}
+
+func TestRefreshTokenCookie(t *testing.T) {
+	enc, err := NewEncryptedRefreshToken("kc", "refresh-123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(enc, "refresh-123") {
+		t.Fatal("the refresh token is visible in the cookie")
+	}
+	rc, err := DecryptRefreshToken(enc)
+	if err != nil || rc.IDPName != "kc" || rc.RefreshToken != "refresh-123" {
+		t.Fatalf("DecryptRefreshToken = %+v, %v", rc, err)
+	}
+	// A session cookie is not a refresh cookie, and the reverse.
+	session, err := NewEncryptedTokenForClient(creds, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := DecryptRefreshToken(session); err == nil {
+		t.Error("a session cookie decrypted as a refresh cookie")
+	}
+	if _, err := DecryptToken(enc); err == nil {
+		t.Error("a refresh cookie decrypted as a session cookie")
+	}
+	// A cookie set before the encryption holds the token in clear.
+	if _, err := DecryptRefreshToken("eyJhbGciOiJIUzI1NiJ9.e30.x"); err == nil {
+		t.Error("a clear-text refresh token decrypted")
+	}
+}
+
+func TestNewEncryptedTokenForOpenID(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	v := *creds
+	v.Expiration = now.Add(15 * time.Minute)
+	claims, enc, err := NewEncryptedTokenForOpenID(&v, now, now.Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := DecryptToken(enc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ParseClaimsFromToken(string(plain))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *got != *claims || got.STSIssuedAt != now.Unix() || got.STSExpiresAt != v.Expiration.Unix() ||
+		got.SessionStart != now.Add(-time.Hour).Unix() || got.STSSessionToken != creds.SessionToken {
+		t.Errorf("claims %+v, want issued %d, expires %d, start %d", got, now.Unix(), v.Expiration.Unix(), now.Add(-time.Hour).Unix())
+	}
+	if _, _, err := NewEncryptedTokenForOpenID(creds, now, now); err == nil {
+		t.Error("credentials without expiration were accepted")
+	}
 }

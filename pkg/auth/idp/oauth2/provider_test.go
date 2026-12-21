@@ -20,7 +20,9 @@ import (
 	"context"
 	"net/http"
 	"testing"
+	"time"
 
+	"github.com/minio/console/pkg/auth/token"
 	"github.com/stretchr/testify/assert"
 	"golang.org/x/oauth2"
 )
@@ -68,4 +70,36 @@ func TestGenerateLoginURL(t *testing.T) {
 	}
 	url := oauth2Provider.GenerateLoginURL(DefaultDerivedKey, "testIDP")
 	funcAssert.NotEqual("", url)
+}
+
+func TestSTSDuration(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	cases := []struct {
+		name      string
+		env       string
+		token     time.Duration // the IdP token's remaining lifetime
+		renewable bool
+		longest   time.Duration
+		want      time.Duration
+	}{
+		// With a refresh token (fork note 32): the IdP's lifetime, at
+		// least 15 min, at most the longest session.
+		{"renewable, short token", "", 5 * time.Minute, true, 12 * time.Hour, 15 * time.Minute},
+		{"renewable, hour token", "", time.Hour, true, 12 * time.Hour, time.Hour},
+		{"renewable, env ignored", "8h", 5 * time.Minute, true, 8 * time.Hour, 15 * time.Minute},
+		{"renewable, near the longest end", "", time.Hour, true, 20 * time.Minute, 20 * time.Minute},
+		// Without one, as before.
+		{"not renewable, env", "8h", 5 * time.Minute, false, 8 * time.Hour, 8 * time.Hour},
+		{"not renewable, env in days", "7d", 5 * time.Minute, false, 7 * 24 * time.Hour, 7 * 24 * time.Hour},
+		{"not renewable, no env", "", time.Hour, false, 12 * time.Hour, time.Hour},
+		{"not renewable, no env, short token", "", 5 * time.Minute, false, 12 * time.Hour, 15 * time.Minute},
+		{"not renewable, no env, long token", "", 48 * time.Hour, false, 12 * time.Hour, 12 * time.Hour},
+		{"not renewable, invalid env", "7days", time.Hour, false, 12 * time.Hour, time.Hour},
+	}
+	for _, c := range cases {
+		t.Setenv(token.ConsoleSTSDuration, c.env)
+		if got := stsDuration(now.Add(c.token), now, c.renewable, c.longest); got != c.want {
+			t.Errorf("%s: stsDuration = %v, want %v", c.name, got, c.want)
+		}
+	}
 }

@@ -174,6 +174,21 @@ func NewSessionCookieForConsole(token string) http.Cookie {
 	}
 }
 
+// openIDSessionCookie is a cookie of a renewable OpenID session, named
+// name, that lives until the session's longest end, until (fork note 32).
+func openIDSessionCookie(name, value string, until time.Time) http.Cookie {
+	return http.Cookie{
+		Path:     "/",
+		Name:     name,
+		Value:    value,
+		MaxAge:   max(int(time.Until(until).Seconds()), 1),
+		Expires:  until,
+		HttpOnly: true,
+		Secure:   len(GlobalPublicCerts) > 0,
+		SameSite: http.SameSiteLaxMode,
+	}
+}
+
 func ExpireSessionCookie() http.Cookie {
 	return http.Cookie{
 		Path:     "/",

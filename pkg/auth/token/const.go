@@ -17,7 +17,7 @@
 package token
 
 const (
-	ConsoleSTSDuration     = "CONSOLE_STS_DURATION" // time.Duration format, ie: 3600s, 2h45m, 1h, etc
+	ConsoleSTSDuration     = "CONSOLE_STS_DURATION" // time.Duration format, ie: 3600s, 2h45m, 1h, etc, or days: 7d, 1d12h
 	ConsolePBKDFPassphrase = "CONSOLE_PBKDF_PASSPHRASE"
 	ConsolePBKDFSalt       = "CONSOLE_PBKDF_SALT"
 )
