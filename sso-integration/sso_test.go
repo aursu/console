@@ -195,7 +195,12 @@ func TestMain(t *testing.T) {
 
 	// get login credentials
 	codeVarIable := strings.TrimSpace(codeValue)
-	stateVarIabl := strings.TrimSpace(stateValue)
+	// The query value is URL-encoded; the browser's callback page reads it
+	// decoded. A longer state (fork note 34) ends its base64 with "=".
+	stateVarIabl, err := url.QueryUnescape(strings.TrimSpace(stateValue))
+	if err != nil {
+		log.Fatal(err)
+	}
 	requestData := map[string]string{
 		"code":  codeVarIable,
 		"state": stateVarIabl,
