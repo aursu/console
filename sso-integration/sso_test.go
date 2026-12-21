@@ -24,6 +24,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/http/cookiejar"
 	"net/url"
 	"os/exec"
 	"strings"
@@ -102,8 +103,15 @@ func TestMain(t *testing.T) {
 	fmt.Println("sleeping")
 	time.Sleep(2 * time.Second)
 
+	// A cookie jar, as a browser has: the SSO state is bound to the
+	// sso-state cookie that GET /api/v1/login sets (fork note 34).
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		log.Fatal(err)
+	}
 	client := &http.Client{
 		Timeout: 2 * time.Second,
+		Jar:     jar,
 	}
 
 	// Let's move this API here to increment our coverage
