@@ -18,7 +18,9 @@ package api
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -41,11 +43,20 @@ import (
 func registerLoginHandlers(api *operations.ConsoleAPI) {
 	// GET login strategy
 	api.AuthLoginDetailHandler = authApi.LoginDetailHandlerFunc(func(params authApi.LoginDetailParams) middleware.Responder {
-		loginDetails, err := getLoginDetailsResponse(params, minIOConfig().OpenIDProviders)
+		loginDetails, nonce, err := getLoginDetailsResponse(params, minIOConfig().OpenIDProviders)
 		if err != nil {
 			return authApi.NewLoginDetailDefault(err.Code).WithPayload(err.APIError)
 		}
-		return authApi.NewLoginDetailOK().WithPayload(loginDetails)
+		if nonce == "" {
+			return authApi.NewLoginDetailOK().WithPayload(loginDetails)
+		}
+		// The SSO states of the login URLs are bound to this cookie
+		// (fork note 34).
+		return middleware.ResponderFunc(func(w http.ResponseWriter, p runtime.Producer) {
+			cookie := ssoStateCookie(nonce, oauth2.StateLifetime)
+			http.SetCookie(w, &cookie)
+			authApi.NewLoginDetailOK().WithPayload(loginDetails).WriteResponse(w, p)
+		})
 	})
 	// POST login using user credentials
 	api.AuthLoginHandler = authApi.LoginHandlerFunc(func(params authApi.LoginParams) middleware.Responder {
@@ -70,6 +81,9 @@ func registerLoginHandlers(api *operations.ConsoleAPI) {
 		return middleware.ResponderFunc(func(w http.ResponseWriter, p runtime.Producer) {
 			cookie := NewSessionCookieForConsole(loginResponse.SessionID)
 			http.SetCookie(w, &cookie)
+			// The SSO state is used (fork note 34).
+			expired := ssoStateCookie("", -1)
+			http.SetCookie(w, &expired)
 			// The refresh token, encrypted, for renewal and the IdP logout
 			// (fork note 32); it lives as long as the session cookie.
 			if loginResponse.IDPRefreshToken != "" {
@@ -189,12 +203,68 @@ func isKubernetes() bool {
 	return env.Get("KUBERNETES_SERVICE_HOST", "") != ""
 }
 
-// getLoginDetailsResponse returns information regarding the Console authentication mechanism.
-func getLoginDetailsResponse(params authApi.LoginDetailParams, openIDProviders oauth2.OpenIDPCfg) (ld *models.LoginDetails, apiErr *CodedAPIError) {
+// ssoStateCookieName is the cookie that binds the SSO states of the login
+// URLs to the browser that asked for them (fork note 34).
+const ssoStateCookieName = "sso-state"
+
+// ssoStateCookie holds the browser's SSO nonce for maxAge; a negative
+// maxAge expires it.
+func ssoStateCookie(nonce string, maxAge time.Duration) http.Cookie {
+	c := http.Cookie{
+		Path:     "/",
+		Name:     ssoStateCookieName,
+		Value:    nonce,
+		MaxAge:   int(maxAge.Seconds()),
+		HttpOnly: true,
+		Secure:   len(GlobalPublicCerts) > 0,
+		SameSite: http.SameSiteLaxMode,
+	}
+	if maxAge < 0 {
+		c.MaxAge = -1
+		c.Expires = time.Unix(0, 0)
+	}
+	return c
+}
+
+// ssoNonce returns the request's SSO nonce, or "" when it has none or one
+// not made by newSSONonce.
+func ssoNonce(r *http.Request) string {
+	c, err := r.Cookie(ssoStateCookieName)
+	if err != nil || len(c.Value) != 32 {
+		return ""
+	}
+	if _, err := hex.DecodeString(c.Value); err != nil {
+		return ""
+	}
+	return c.Value
+}
+
+// newSSONonce returns a new random SSO nonce.
+func newSSONonce() (string, error) {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
+}
+
+// getLoginDetailsResponse returns information regarding the Console
+// authentication mechanism, and with SSO the nonce its login URLs are
+// bound to: the browser's, so that several login tabs share it, or a new
+// one (fork note 34).
+func getLoginDetailsResponse(params authApi.LoginDetailParams, openIDProviders oauth2.OpenIDPCfg) (ld *models.LoginDetails, nonce string, apiErr *CodedAPIError) {
 	loginStrategy := models.LoginDetailsLoginStrategyForm
 	var redirectRules []*models.RedirectRule
 
 	r := params.HTTPRequest
+	if len(openIDProviders) > 0 {
+		if nonce = ssoNonce(r); nonce == "" {
+			var err error
+			if nonce, err = newSSONonce(); err != nil {
+				return nil, "", ErrorWithContext(r.Context(), err)
+			}
+		}
+	}
 
 	var loginDetails *models.LoginDetails
 	if len(openIDProviders) > 0 {
@@ -213,6 +283,7 @@ func getLoginDetailsResponse(params authApi.LoginDetailParams, openIDProviders o
 		identityProvider := &auth.IdentityProvider{
 			KeyFunc: provider.GetStateKeyFunc(),
 			Client:  oauth2Client,
+			Nonce:   nonce,
 		}
 
 		displayName := fmt.Sprintf("Login with SSO (%s)", name)
@@ -251,7 +322,7 @@ func getLoginDetailsResponse(params authApi.LoginDetailParams, openIDProviders o
 		AnimatedLogin: getConsoleAnimatedLogin(),
 	}
 
-	return loginDetails, nil
+	return loginDetails, nonce, nil
 }
 
 // verifyUserAgainstIDP will verify user identity against the configured IDP and return MinIO credentials
@@ -309,6 +380,7 @@ func getLoginOauth2AuthResponse(params authApi.LoginOauth2AuthParams, openIDProv
 			KeyFunc: providerCfg.GetStateKeyFunc(),
 			Client:  oauth2Client,
 			RoleARN: providerCfg.RoleArn,
+			Nonce:   ssoNonce(r),
 		}
 		// Validate user against IDP
 		userCredentials, err := verifyUserAgainstIDP(ctx, identityProvider, *lr.Code, state)

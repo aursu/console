@@ -24,6 +24,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/http/cookiejar"
 	"net/url"
 	"os/exec"
 	"strings"
@@ -102,8 +103,15 @@ func TestMain(t *testing.T) {
 	fmt.Println("sleeping")
 	time.Sleep(2 * time.Second)
 
+	// A cookie jar, as a browser has: the SSO state is bound to the
+	// sso-state cookie that GET /api/v1/login sets (fork note 34).
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		log.Fatal(err)
+	}
 	client := &http.Client{
 		Timeout: 2 * time.Second,
+		Jar:     jar,
 	}
 
 	// Let's move this API here to increment our coverage
@@ -187,7 +195,12 @@ func TestMain(t *testing.T) {
 
 	// get login credentials
 	codeVarIable := strings.TrimSpace(codeValue)
-	stateVarIabl := strings.TrimSpace(stateValue)
+	// The query value is URL-encoded; the browser's callback page reads it
+	// decoded. A longer state (fork note 34) ends its base64 with "=".
+	stateVarIabl, err := url.QueryUnescape(strings.TrimSpace(stateValue))
+	if err != nil {
+		log.Fatal(err)
+	}
 	requestData := map[string]string{
 		"code":  codeVarIable,
 		"state": stateVarIabl,

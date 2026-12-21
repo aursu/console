@@ -41,19 +41,22 @@ type IdentityProvider struct {
 	KeyFunc oauth2.StateKeyFunc
 	Client  *oauth2.Provider
 	RoleARN string
+	// Nonce is the browser's sso-state cookie: a state is issued for it
+	// and accepted only with it (fork note 34).
+	Nonce string
 }
 
 // VerifyIdentity will verify the user identity against the idp using the authorization code flow
 func (c IdentityProvider) VerifyIdentity(ctx context.Context, code, state string) (*credentials.Credentials, error) {
-	return c.Client.VerifyIdentity(ctx, code, state, c.RoleARN, c.KeyFunc)
+	return c.Client.VerifyIdentity(ctx, code, state, c.Nonce, c.RoleARN, c.KeyFunc)
 }
 
 // VerifyIdentityForOperator will verify the user identity against the idp using the authorization code flow
 func (c IdentityProvider) VerifyIdentityForOperator(ctx context.Context, code, state string) (*xoauth2.Token, error) {
-	return c.Client.VerifyIdentityForOperator(ctx, code, state, c.KeyFunc)
+	return c.Client.VerifyIdentityForOperator(ctx, code, state, c.Nonce, c.KeyFunc)
 }
 
 // GenerateLoginURL returns a new URL used by the user to login against the idp
 func (c IdentityProvider) GenerateLoginURL() string {
-	return c.Client.GenerateLoginURL(c.KeyFunc, c.Client.IDPName)
+	return c.Client.GenerateLoginURL(c.KeyFunc, c.Client.IDPName, c.Nonce)
 }
