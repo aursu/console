@@ -18,11 +18,15 @@ package oauth2
 
 import (
 	"context"
+	"encoding/base64"
 	"net/http"
+	"net/url"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/minio/console/pkg/auth/token"
+	"github.com/minio/console/pkg/auth/utils"
 	"github.com/stretchr/testify/assert"
 	"golang.org/x/oauth2"
 )
@@ -68,7 +72,7 @@ func TestGenerateLoginURL(t *testing.T) {
 		// a non-empty string
 		return state
 	}
-	url := oauth2Provider.GenerateLoginURL(DefaultDerivedKey, "testIDP")
+	url := oauth2Provider.GenerateLoginURL(DefaultDerivedKey, "testIDP", "0123456789abcdef0123456789abcdef")
 	funcAssert.NotEqual("", url)
 }
 
@@ -101,5 +105,47 @@ func TestSTSDuration(t *testing.T) {
 		if got := stsDuration(now.Add(c.token), now, c.renewable, c.longest); got != c.want {
 			t.Errorf("%s: stsDuration = %v, want %v", c.name, got, c.want)
 		}
+	}
+}
+
+// TestValidateOauth2State: a state is accepted for StateLifetime, only with
+// the nonce it was issued for, and its errors give no HMAC (fork note 34).
+func TestValidateOauth2State(t *testing.T) {
+	key := func() []byte { return []byte("state-key-for-the-test-32-bytes!") }
+	now := time.Unix(1_800_000_000, 0)
+	nonce := "0123456789abcdef0123456789abcdef"
+	sign := func(msg string) string {
+		return base64.StdEncoding.EncodeToString([]byte(msg + ":" + utils.ComputeHmac256(msg, key())))
+	}
+	good := GetRandomStateWithHMAC(25, key, nonce, now)
+	cases := []struct {
+		name  string
+		state string
+		nonce string
+		at    time.Time
+		want  error
+	}{
+		{"fresh, same browser", good, nonce, now, nil},
+		{"URL-escaped", url.QueryEscape(good), nonce, now, nil},
+		{"29 minutes later", good, nonce, now.Add(29 * time.Minute), nil},
+		{"31 minutes later", good, nonce, now.Add(31 * time.Minute), errStateExpired},
+		{"issued 31 minutes ahead", good, nonce, now.Add(-31 * time.Minute), errStateExpired},
+		{"another browser", good, "fedcba9876543210fedcba9876543210", now, errStateOtherBrowser},
+		{"no cookie", good, "", now, errStateOtherBrowser},
+		{"state of the old form", sign("EXEC4AMKUGQ5JNDLJJLCDECQN"), nonce, now, errStateInvalid},
+		{"wrong HMAC", base64.StdEncoding.EncodeToString([]byte("abc.1800000000." + NonceHash(nonce) + ":0000")), nonce, now, errStateInvalid},
+		{"not base64", "%%%", nonce, now, errStateInvalid},
+		{"time not a number", sign("abc.soon." + NonceHash(nonce)), nonce, now, errStateInvalid},
+	}
+	for _, c := range cases {
+		if err := validateOauth2State(c.state, c.nonce, key, c.at); err != c.want {
+			t.Errorf("%s: got %v, want %v", c.name, err, c.want)
+		}
+	}
+	// No error names the expected HMAC (before, it signed any state).
+	forged := base64.StdEncoding.EncodeToString([]byte("chosen:0000"))
+	err := validateOauth2State(forged, nonce, key, now)
+	if err == nil || strings.Contains(err.Error(), utils.ComputeHmac256("chosen", key())) {
+		t.Errorf("forged state: %v", err)
 	}
 }

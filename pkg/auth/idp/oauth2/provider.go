@@ -18,13 +18,17 @@ package oauth2
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/sha1"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -350,9 +354,9 @@ func (client *Provider) stsCredentials(roleARN string, getToken func() (*xoauth2
 
 // VerifyIdentity will contact the configured IDP to the user identity based on the authorization code and state
 // if the user is valid, then it will contact MinIO to get valid sts credentials based on the identity provided by the IDP
-func (client *Provider) VerifyIdentity(ctx context.Context, code, state, roleARN string, keyFunc StateKeyFunc) (*credentials.Credentials, error) {
+func (client *Provider) VerifyIdentity(ctx context.Context, code, state, nonce, roleARN string, keyFunc StateKeyFunc) (*credentials.Credentials, error) {
 	// verify the provided state is valid (prevents CSRF attacks)
-	if err := validateOauth2State(state, keyFunc); err != nil {
+	if err := validateOauth2State(state, nonce, keyFunc, time.Now()); err != nil {
 		return nil, err
 	}
 	exchange := func() (*xoauth2.Token, error) {
@@ -374,9 +378,9 @@ func (client *Provider) Renew(ctx context.Context, refreshToken, roleARN string,
 	return client.stsCredentials(roleARN, refresh, longest)
 }
 
-func (client *Provider) VerifyIdentityForOperator(ctx context.Context, code, state string, keyFunc StateKeyFunc) (*xoauth2.Token, error) {
+func (client *Provider) VerifyIdentityForOperator(ctx context.Context, code, state, nonce string, keyFunc StateKeyFunc) (*xoauth2.Token, error) {
 	// verify the provided state is valid (prevents CSRF attacks)
-	if err := validateOauth2State(state, keyFunc); err != nil {
+	if err := validateOauth2State(state, nonce, keyFunc, time.Now()); err != nil {
 		return nil, err
 	}
 	customCtx := context.WithValue(ctx, oauth2.HTTPClient, client.client)
@@ -390,37 +394,76 @@ func (client *Provider) VerifyIdentityForOperator(ctx context.Context, code, sta
 	return oauth2Token, nil
 }
 
+// StateLifetime is how long an SSO state is accepted after it was issued:
+// Keycloak's default Login timeout, the time the IdP gives a sign-in
+// (fork note 34, D39).
+const StateLifetime = 30 * time.Minute
+
+// State errors. They name no secret: before fork note 34 the HMAC error
+// gave the expected HMAC, which signed any state.
+var (
+	errStateInvalid      = errors.New("SSO state is invalid, sign in again")
+	errStateExpired      = errors.New("SSO state has expired, sign in again")
+	errStateOtherBrowser = errors.New("SSO state was issued to another browser, sign in again")
+)
+
+// NonceHash is the form of a browser's SSO nonce the state carries.
+func NonceHash(nonce string) string {
+	sum := sha256.Sum256([]byte(nonce))
+	return hex.EncodeToString(sum[:])
+}
+
 // validateOauth2State validates the provided state was originated using the same
 // instance (or one configured using the same secrets) of Console, this is basically used to prevent CSRF attacks
 // https://security.stackexchange.com/questions/20187/oauth2-cross-site-request-forgery-and-state-parameter
-func validateOauth2State(state string, keyFunc StateKeyFunc) error {
+//
+// The signed part also holds when the state was issued and the hash of
+// the nonce of the browser it was issued to (fork note 34): the state is
+// accepted for StateLifetime, and only with that browser's sso-state
+// cookie, so that a code and state obtained in one browser do not sign
+// another one in (login CSRF).
+func validateOauth2State(state, nonce string, keyFunc StateKeyFunc, now time.Time) error {
 	// state contains a base64 encoded string that may ends with "==", the browser encodes that to "%3D%3D"
 	// query unescape is need it before trying to decode the base64 string
 	encodedMessage, err := url.QueryUnescape(state)
 	if err != nil {
-		return err
+		return errStateInvalid
 	}
 	// decode the state parameter value
 	message, err := base64.StdEncoding.DecodeString(encodedMessage)
 	if err != nil {
-		return err
+		return errStateInvalid
 	}
 	s := strings.Split(string(message), ":")
 	// Validate that the decoded message has the right format "message:hmac"
 	if len(s) != 2 {
-		return fmt.Errorf("invalid number of tokens, expected only 2, got %d instead", len(s))
+		return errStateInvalid
 	}
 	// extract the state and hmac
 	incomingState, incomingHmac := s[0], s[1]
 	// validate that hmac(incomingState + pbkdf2(secret, salt)) == incomingHmac
-	if calculatedHmac := utils.ComputeHmac256(incomingState, keyFunc()); calculatedHmac != incomingHmac {
-		return fmt.Errorf("oauth2 state is invalid, expected %s, got %s", calculatedHmac, incomingHmac)
+	calculatedHmac := utils.ComputeHmac256(incomingState, keyFunc())
+	if !hmac.Equal([]byte(calculatedHmac), []byte(incomingHmac)) {
+		return errStateInvalid
+	}
+	// random.issued.nonce-hash
+	parts := strings.Split(incomingState, ".")
+	if len(parts) != 3 {
+		return errStateInvalid
+	}
+	issued, err := strconv.ParseInt(parts[1], 10, 64)
+	if err != nil {
+		return errStateInvalid
+	}
+	if age := now.Sub(time.Unix(issued, 0)); age > StateLifetime || age < -StateLifetime {
+		return errStateExpired
+	}
+	if nonce == "" || !hmac.Equal([]byte(NonceHash(nonce)), []byte(parts[2])) {
+		return errStateOtherBrowser
 	}
 	return nil
 }
 
-// parseDiscoveryDoc parses a discovery doc from an OAuth provider
-// into a DiscoveryDoc struct that have the correct endpoints
 func parseDiscoveryDoc(ctx context.Context, ustr string, httpClient *http.Client) (DiscoveryDoc, error) {
 	d := DiscoveryDoc{}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, ustr, nil)
@@ -445,11 +488,13 @@ func parseDiscoveryDoc(ctx context.Context, ustr string, httpClient *http.Client
 	return d, nil
 }
 
-// GetRandomStateWithHMAC computes message + hmac(message, pbkdf2(key, salt)) to be used as state during the oauth authorization
-func GetRandomStateWithHMAC(length int, keyFunc StateKeyFunc) string {
-	state := utils.RandomCharString(length)
-	hmac := utils.ComputeHmac256(state, keyFunc())
-	return base64.StdEncoding.EncodeToString([]byte(fmt.Sprintf("%s:%s", state, hmac)))
+// GetRandomStateWithHMAC computes message + hmac(message, pbkdf2(key, salt)) to be used as state during the oauth authorization.
+// The message is random.issued.hash(nonce): the state expires and is bound
+// to the browser holding the nonce (fork note 34).
+func GetRandomStateWithHMAC(length int, keyFunc StateKeyFunc, nonce string, now time.Time) string {
+	state := fmt.Sprintf("%s.%d.%s", utils.RandomCharString(length), now.Unix(), NonceHash(nonce))
+	mac := utils.ComputeHmac256(state, keyFunc())
+	return base64.StdEncoding.EncodeToString([]byte(fmt.Sprintf("%s:%s", state, mac)))
 }
 
 type LoginURLParams struct {
@@ -458,9 +503,9 @@ type LoginURLParams struct {
 }
 
 // GenerateLoginURL returns a new login URL based on the configured IDP
-func (client *Provider) GenerateLoginURL(keyFunc StateKeyFunc, iDPName string) string {
+func (client *Provider) GenerateLoginURL(keyFunc StateKeyFunc, iDPName, nonce string) string {
 	// generates random state and sign it using HMAC256
-	state := GetRandomStateWithHMAC(25, keyFunc)
+	state := GetRandomStateWithHMAC(25, keyFunc, nonce, time.Now())
 
 	configureID := "_"
 
