@@ -116,7 +116,7 @@ func TestNewEncryptedTokenForOpenID(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	v := *creds
 	v.Expiration = now.Add(15 * time.Minute)
-	claims, enc, err := NewEncryptedTokenForOpenID(&v, now, now.Add(-time.Hour))
+	claims, enc, err := NewEncryptedTokenForOpenID(&v, now, now.Add(-time.Hour), "console-0123456789abcdef")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,10 +129,48 @@ func TestNewEncryptedTokenForOpenID(t *testing.T) {
 		t.Fatal(err)
 	}
 	if *got != *claims || got.STSIssuedAt != now.Unix() || got.STSExpiresAt != v.Expiration.Unix() ||
-		got.SessionStart != now.Add(-time.Hour).Unix() || got.STSSessionToken != creds.SessionToken {
+		got.SessionStart != now.Add(-time.Hour).Unix() || got.STSSessionToken != creds.SessionToken ||
+		got.RevokeType != "console-0123456789abcdef" {
 		t.Errorf("claims %+v, want issued %d, expires %d, start %d", got, now.Unix(), v.Expiration.Unix(), now.Add(-time.Hour).Unix())
 	}
-	if _, _, err := NewEncryptedTokenForOpenID(creds, now, now); err == nil {
+	if _, _, err := NewEncryptedTokenForOpenID(creds, now, now, ""); err == nil {
 		t.Error("credentials without expiration were accepted")
+	}
+}
+
+func TestNewSessionRevokeType(t *testing.T) {
+	seen := map[string]bool{}
+	for range 100 {
+		rt, err := NewSessionRevokeType()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rt) != len("console-")+16 || !strings.HasPrefix(rt, "console-") || strings.Trim(rt[8:], "0123456789abcdef") != "" {
+			t.Fatalf("revoke type %q, want console-<16 hex>", rt)
+		}
+		if seen[rt] {
+			t.Fatalf("revoke type %q repeated", rt)
+		}
+		seen[rt] = true
+	}
+	enc, err := NewEncryptedTokenForSession(creds, "acct", &SessionFeatures{HideMenu: true}, "console-0123456789abcdef")
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := DecryptToken(enc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := ParseClaimsFromToken(string(plain))
+	if err != nil || c.RevokeType != "console-0123456789abcdef" || c.AccountAccessKey != "acct" || !c.HideMenu {
+		t.Errorf("claims %+v, %v", c, err)
+	}
+	enc, err = NewEncryptedTokenForClient(creds, "acct", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, _ = DecryptToken(enc)
+	if c, _ := ParseClaimsFromToken(string(plain)); c == nil || c.RevokeType != "" {
+		t.Errorf("NewEncryptedTokenForClient set a revoke type: %+v", c)
 	}
 }

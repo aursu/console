@@ -91,7 +91,7 @@ func login(credentials ConsoleCredentialsI, sessionFeatures *auth.SessionFeature
 	}
 
 	// if we made it here, the consoleCredentials work, generate a jwt with claims
-	token, err := auth.NewEncryptedTokenForClient(&tokens, credentials.GetAccountAccessKey(), sessionFeatures)
+	token, err := auth.NewEncryptedTokenForSession(&tokens, credentials.GetAccountAccessKey(), sessionFeatures, credentials.GetRevokeType())
 	if err != nil {
 		LogError("error authenticating user: %v", err)
 		return nil, ErrInvalidLogin
@@ -108,9 +108,15 @@ func getAccountInfo(ctx context.Context, client MinioAdmin) (*madmin.AccountInfo
 	return &accountInfo, nil
 }
 
-// getConsoleCredentials will return ConsoleCredentials interface
+// getConsoleCredentials will return ConsoleCredentials interface. The STS
+// credentials are issued with a token revoke type of the session's own,
+// which the logout revokes (fork note 33).
 func getConsoleCredentials(accessKey, secretKey string, client *http.Client) (*ConsoleCredentials, error) {
-	creds, err := NewConsoleCredentials(accessKey, secretKey, GetMinIORegion(), client)
+	revokeType, err := auth.NewSessionRevokeType()
+	if err != nil {
+		return nil, err
+	}
+	creds, err := NewConsoleCredentials(accessKey, secretKey, GetMinIORegion(), revokeType, client)
 	if err != nil {
 		return nil, err
 	}
@@ -120,6 +126,7 @@ func getConsoleCredentials(accessKey, secretKey string, client *http.Client) (*C
 		CredContext: &credentials.CredContext{
 			Client: client,
 		},
+		RevokeType: revokeType,
 	}, nil
 }
 
@@ -292,6 +299,12 @@ func getLoginOauth2AuthResponse(params authApi.LoginOauth2AuthParams, openIDProv
 			return nil, ErrorWithContext(ctx, err)
 		}
 
+		// The session's own token revoke type (fork note 33).
+		revokeType, err := auth.NewSessionRevokeType()
+		if err != nil {
+			return nil, ErrorWithContext(ctx, err)
+		}
+		oauth2Client.RevokeType = revokeType
 		identityProvider := auth.IdentityProvider{
 			KeyFunc: providerCfg.GetStateKeyFunc(),
 			Client:  oauth2Client,
@@ -306,6 +319,7 @@ func getLoginOauth2AuthResponse(params authApi.LoginOauth2AuthParams, openIDProv
 			ConsoleCredentials: userCredentials,
 			AccountAccessKey:   "",
 			CredContext:        &credentials.CredContext{Client: client},
+			RevokeType:         revokeType,
 		}
 		// Retrieving the credentials asks the IdP for its tokens, and
 		// with them for the refresh token.
@@ -324,7 +338,7 @@ func getLoginOauth2AuthResponse(params authApi.LoginOauth2AuthParams, openIDProv
 		}
 		// A session the console renews with the refresh token (fork note 32).
 		now := time.Now()
-		_, session, err := auth.NewEncryptedTokenForOpenID(&tokens, now, now)
+		_, session, err := auth.NewEncryptedTokenForOpenID(&tokens, now, now, revokeType)
 		if err != nil {
 			LogError("error authenticating user: %v", err)
 			return nil, ErrorWithContext(ctx, ErrInvalidLogin)

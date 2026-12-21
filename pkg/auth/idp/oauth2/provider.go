@@ -110,6 +110,9 @@ type Provider struct {
 	// if enabled means that we need extrace access_token as well
 	UserInfo     bool
 	RefreshToken string
+	// RevokeType is the token revoke type the session's STS credentials
+	// are issued with (fork note 33).
+	RevokeType   string
 	oauth2Config Configuration
 	client       *http.Client
 }
@@ -341,6 +344,7 @@ func (client *Provider) stsCredentials(roleARN string, getToken func() (*xoauth2
 		STSEndpoint:         GetSTSEndpoint(),
 		GetWebIDTokenExpiry: getWebTokenExpiry,
 		RoleARN:             roleARN,
+		TokenRevokeType:     client.RevokeType,
 	})
 }
 

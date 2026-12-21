@@ -283,6 +283,7 @@ type ConsoleCredentialsI interface {
 	Get() (credentials.Value, error)
 	Expire()
 	GetAccountAccessKey() string
+	GetRevokeType() string
 }
 
 // Interface implementation
@@ -290,10 +291,17 @@ type ConsoleCredentials struct {
 	ConsoleCredentials *credentials.Credentials
 	AccountAccessKey   string
 	CredContext        *credentials.CredContext
+	// RevokeType is the token revoke type the STS credentials are issued
+	// with, empty when the console did not ask for them (fork note 33).
+	RevokeType string
 }
 
 func (c ConsoleCredentials) GetAccountAccessKey() string {
 	return c.AccountAccessKey
+}
+
+func (c ConsoleCredentials) GetRevokeType() string {
+	return c.RevokeType
 }
 
 // Get implements *Login.Get()
@@ -325,7 +333,7 @@ func (s consoleSTSAssumeRole) IsExpired() bool {
 	return s.stsAssumeRole.IsExpired()
 }
 
-func stsCredentials(minioURL, accessKey, secretKey, location string, client *http.Client) (*credentials.Credentials, error) {
+func stsCredentials(minioURL, accessKey, secretKey, location, revokeType string, client *http.Client) (*credentials.Credentials, error) {
 	if accessKey == "" || secretKey == "" {
 		return nil, errors.New("credentials endpoint, access and secret key are mandatory for AssumeRoleSTS")
 	}
@@ -334,6 +342,7 @@ func stsCredentials(minioURL, accessKey, secretKey, location string, client *htt
 		SecretKey:       secretKey,
 		Location:        location,
 		DurationSeconds: int(xjwt.GetConsoleSTSDuration().Seconds()),
+		TokenRevokeType: revokeType,
 	}
 	stsAssumeRole := &credentials.STSAssumeRole{
 		Client:      client,
@@ -344,12 +353,14 @@ func stsCredentials(minioURL, accessKey, secretKey, location string, client *htt
 	return credentials.New(consoleSTSWrapper), nil
 }
 
-func NewConsoleCredentials(accessKey, secretKey, location string, client *http.Client) (*credentials.Credentials, error) {
+// NewConsoleCredentials asks for the STS credentials of a console session,
+// issued with its token revoke type (fork note 33).
+func NewConsoleCredentials(accessKey, secretKey, location, revokeType string, client *http.Client) (*credentials.Credentials, error) {
 	minioURL := getMinIOServer()
 
 	// LDAP authentication for Console
 	if ldap.GetLDAPEnabled() {
-		creds, err := auth.GetCredentialsFromLDAP(client, minioURL, accessKey, secretKey)
+		creds, err := auth.GetCredentialsFromLDAP(client, minioURL, accessKey, secretKey, revokeType)
 		if err != nil {
 			return nil, err
 		}
@@ -363,7 +374,7 @@ func NewConsoleCredentials(accessKey, secretKey, location string, client *http.C
 
 		if err != nil && strings.Contains(strings.ToLower(err.Error()), "not found") {
 			// We try to use STS Credentials in case LDAP credentials are incorrect.
-			stsCreds, errSTS := stsCredentials(minioURL, accessKey, secretKey, location, client)
+			stsCreds, errSTS := stsCredentials(minioURL, accessKey, secretKey, location, revokeType, client)
 
 			// If there is an error with STS too, then we return the original LDAP error
 			if errSTS != nil {
@@ -385,7 +396,7 @@ func NewConsoleCredentials(accessKey, secretKey, location string, client *http.C
 		return creds, nil
 	}
 
-	return stsCredentials(minioURL, accessKey, secretKey, location, client)
+	return stsCredentials(minioURL, accessKey, secretKey, location, revokeType, client)
 }
 
 // getConsoleCredentialsFromSession returns the *consoleCredentials.Login associated to the

@@ -66,6 +66,7 @@ type renewalStand struct {
 	idpDelay      atomic.Int64 // nanoseconds
 	stsDurations  sync.Map     // DurationSeconds asked, by WebIdentityToken
 	gotRefreshTok atomic.Value
+	stsRevokeType atomic.Value // TokenRevokeType of the last STS request
 }
 
 func newRenewalStand(t *testing.T) *renewalStand {
@@ -98,6 +99,7 @@ func newRenewalStand(t *testing.T) *renewalStand {
 			return
 		}
 		s.stsDurations.Store(r.Form.Get("WebIdentityToken"), r.Form.Get("DurationSeconds"))
+		s.stsRevokeType.Store(r.Form.Get("TokenRevokeType"))
 		exp := time.Now().UTC().Add(15 * time.Minute).Format(time.RFC3339)
 		fmt.Fprintf(w, `<AssumeRoleWithWebIdentityResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/"><AssumeRoleWithWebIdentityResult><Credentials><AccessKeyId>AK2</AccessKeyId><SecretAccessKey>SK2</SecretAccessKey><SessionToken>ST2</SessionToken><Expiration>%s</Expiration></Credentials></AssumeRoleWithWebIdentityResult></AssumeRoleWithWebIdentityResponse>`, exp)
 	}))
@@ -124,6 +126,7 @@ func sessionRequest(t *testing.T, issuedAgo, expiresIn time.Duration, start time
 		STSIssuedAt:        now.Add(-issuedAgo).Unix(),
 		STSExpiresAt:       now.Add(expiresIn).Unix(),
 		SessionStart:       start.Unix(),
+		RevokeType:         "console-0123456789abcdef",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -181,6 +184,9 @@ func TestRenewOpenIDSession(t *testing.T) {
 		}
 		if got := s.gotRefreshTok.Load(); got != "rt-1" {
 			t.Errorf("IdP got refresh token %v, want rt-1", got)
+		}
+		if got := s.stsRevokeType.Load(); got != "console-0123456789abcdef" || seen.RevokeType != "console-0123456789abcdef" {
+			t.Errorf("renewal STS revoke type %v, claims %q: want the session's console-0123456789abcdef (fork note 33)", got, seen.RevokeType)
 		}
 		if d, _ := s.stsDurations.Load("idt-2"); d != "900" {
 			t.Errorf("STS DurationSeconds = %v, want 900 (IdP token 300s, raised to 15 min)", d)

@@ -45,6 +45,10 @@ func (ac consoleCredentialsMock) GetAccountAccessKey() string {
 	return ""
 }
 
+func (ac consoleCredentialsMock) GetRevokeType() string {
+	return "console-0123456789abcdef"
+}
+
 // Common mocks
 var consoleCredentialsGetMock func() (credentials.Value, error)
 
@@ -68,6 +72,13 @@ func TestLogin(t *testing.T) {
 	token, err := login(consoleCredentials, nil)
 	funcAssert.NotEmpty(token, "Token was returned empty")
 	funcAssert.Nil(err, "error creating a session")
+	// The session keeps the revoke type its credentials were issued with
+	// (fork note 33).
+	plain, err := auth.DecryptToken(*token)
+	funcAssert.Nil(err)
+	claims, err := auth.ParseClaimsFromToken(string(plain))
+	funcAssert.Nil(err)
+	funcAssert.Equal("console-0123456789abcdef", claims.RevokeType)
 
 	// Test Case 2: Invalid credentials
 	consoleCredentialsGetMock = func() (credentials.Value, error) {

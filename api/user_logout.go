@@ -34,6 +34,7 @@ import (
 	"github.com/minio/console/models"
 	"github.com/minio/console/pkg/auth"
 	"github.com/minio/console/pkg/auth/idp/oauth2"
+	"github.com/minio/madmin-go/v3"
 )
 
 func registerLogoutHandlers(api *operations.ConsoleAPI) {
@@ -76,6 +77,7 @@ func logout(credentials ConsoleCredentialsI) {
 func getLogoutResponse(session *models.Principal, params authApi.LogoutParams) *CodedAPIError {
 	ctx, cancel := context.WithCancel(params.HTTPRequest.Context())
 	defer cancel()
+	revokeSessionCredentials(ctx, params.HTTPRequest, session)
 	state := params.Body.State
 	if state != "" {
 		if err := logoutFromIDPProvider(params.HTTPRequest, state); err != nil {
@@ -86,6 +88,41 @@ func getLogoutResponse(session *models.Principal, params authApi.LogoutParams) *
 	credentials := ConsoleCredentials{ConsoleCredentials: creds}
 	logout(credentials)
 	return nil
+}
+
+// sessionRevokeTimeout bounds the server's answer to the logout's
+// revocation.
+const sessionRevokeTimeout = 10 * time.Second
+
+// revokeSessionCredentials revokes on the server, on every node, the STS
+// credentials of the session r carries, by the session's own token revoke
+// type and with its own credentials (fork note 33). A session without a
+// type (signed in before, or with credentials the console did not ask
+// for) is left alone: never a revocation of every token of the user. A
+// failure is logged and the logout goes on.
+func revokeSessionCredentials(ctx context.Context, r *http.Request, session *models.Principal) {
+	tok, err := auth.GetTokenFromRequest(r)
+	if err != nil {
+		return
+	}
+	plain, err := auth.DecryptToken(tok)
+	if err != nil {
+		return
+	}
+	claims, err := auth.ParseClaimsFromToken(string(plain))
+	if err != nil || claims.RevokeType == "" || session == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, sessionRevokeTimeout)
+	defer cancel()
+	admin, err := NewMinioAdminClient(ctx, session)
+	if err != nil {
+		LogError("logout: revoking the session's credentials: %v", err)
+		return
+	}
+	if err := admin.RevokeTokens(ctx, madmin.RevokeTokensReq{TokenRevokeType: claims.RevokeType}); err != nil {
+		LogError("logout: revoking the session's credentials: %v", err)
+	}
 }
 
 func logoutFromIDPProvider(r *http.Request, state string) error {
