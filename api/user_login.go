@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/go-openapi/runtime"
 	"github.com/go-openapi/runtime/middleware"
@@ -69,14 +70,12 @@ func registerLoginHandlers(api *operations.ConsoleAPI) {
 		return middleware.ResponderFunc(func(w http.ResponseWriter, p runtime.Producer) {
 			cookie := NewSessionCookieForConsole(loginResponse.SessionID)
 			http.SetCookie(w, &cookie)
-			http.SetCookie(w, &http.Cookie{
-				Path:     "/",
-				Name:     "idp-refresh-token",
-				Value:    loginResponse.IDPRefreshToken,
-				HttpOnly: true,
-				Secure:   len(GlobalPublicCerts) > 0,
-				SameSite: http.SameSiteLaxMode,
-			})
+			// The refresh token, encrypted, for renewal and the IdP logout
+			// (fork note 32); it lives as long as the session cookie.
+			if loginResponse.IDPRefreshToken != "" {
+				refresh := openIDSessionCookie("idp-refresh-token", loginResponse.IDPRefreshToken, cookie.Expires)
+				http.SetCookie(w, &refresh)
+			}
 			authApi.NewLoginOauth2AuthNoContent().WriteResponse(w, p)
 		})
 	})
@@ -303,22 +302,38 @@ func getLoginOauth2AuthResponse(params authApi.LoginOauth2AuthParams, openIDProv
 		if err != nil {
 			return nil, ErrorWithContext(ctx, err)
 		}
-		// initialize admin client
-		// login user against console and generate session token
-		token, err := login(&ConsoleCredentials{
+		consoleCredentials := &ConsoleCredentials{
 			ConsoleCredentials: userCredentials,
 			AccountAccessKey:   "",
 			CredContext:        &credentials.CredContext{Client: client},
-		}, nil)
+		}
+		// Retrieving the credentials asks the IdP for its tokens, and
+		// with them for the refresh token.
+		tokens, err := consoleCredentials.Get()
 		if err != nil {
 			return nil, ErrorWithContext(ctx, err)
 		}
-		// serialize output
-		loginResponse := &models.LoginResponse{
-			SessionID:       *token,
-			IDPRefreshToken: identityProvider.Client.RefreshToken,
+		refreshToken := identityProvider.Client.RefreshToken
+		if refreshToken == "" {
+			// No refresh token: a session that cannot be renewed, as before.
+			token, err := login(consoleCredentials, nil)
+			if err != nil {
+				return nil, ErrorWithContext(ctx, err)
+			}
+			return &models.LoginResponse{SessionID: *token}, nil
 		}
-		return loginResponse, nil
+		// A session the console renews with the refresh token (fork note 32).
+		now := time.Now()
+		_, session, err := auth.NewEncryptedTokenForOpenID(&tokens, now, now)
+		if err != nil {
+			LogError("error authenticating user: %v", err)
+			return nil, ErrorWithContext(ctx, ErrInvalidLogin)
+		}
+		refresh, err := auth.NewEncryptedRefreshToken(IDPName, refreshToken)
+		if err != nil {
+			return nil, ErrorWithContext(ctx, err)
+		}
+		return &models.LoginResponse{SessionID: session, IDPRefreshToken: refresh}, nil
 	}
 	return nil, ErrorWithContext(ctx, ErrDefault)
 }

@@ -68,7 +68,25 @@ type TokenClaims struct {
 	HideMenu           bool   `json:"hm,omitempty"`
 	ObjectBrowser      bool   `json:"ob,omitempty"`
 	CustomStyleOB      string `json:"customStyleOb,omitempty"`
+	// An OpenID session that can be renewed (fork note 32): when its STS
+	// credentials were issued and expire, and when the user signed in,
+	// in Unix seconds. Zero for other sessions.
+	STSIssuedAt  int64 `json:"stsIat,omitempty"`
+	STSExpiresAt int64 `json:"stsExp,omitempty"`
+	SessionStart int64 `json:"sessStart,omitempty"`
 }
+
+// RefreshClaims is the content of the idp-refresh-token cookie: the IdP's
+// refresh token and the name of the IdP that issued it (fork note 32).
+type RefreshClaims struct {
+	IDPName      string `json:"idp"`
+	RefreshToken string `json:"rt"`
+}
+
+// refreshTokenAD is the associated data of the refresh cookie's
+// encryption, so that a session cookie does not decrypt as a refresh
+// cookie, or the reverse.
+var refreshTokenAD = []byte("idp-refresh-token")
 
 // STSClaims claims struct for STS Token
 type STSClaims struct {
@@ -134,6 +152,72 @@ func NewEncryptedTokenForClient(credentials *credentials.Value, accountAccessKey
 		return encryptedClaims, nil
 	}
 	return "", errors.New("provided credentials are empty")
+}
+
+// NewEncryptedTokenForOpenID is NewEncryptedTokenForClient for an OpenID
+// session that can be renewed: the claims also hold when the credentials
+// were issued and expire, and when the user signed in (fork note 32).
+func NewEncryptedTokenForOpenID(credentials *credentials.Value, issuedAt, sessionStart time.Time) (*TokenClaims, string, error) {
+	if credentials == nil {
+		return nil, "", errors.New("provided credentials are empty")
+	}
+	if credentials.Expiration.IsZero() {
+		return nil, "", errors.New("STS credentials without expiration")
+	}
+	tokenClaims := &TokenClaims{
+		STSAccessKeyID:     credentials.AccessKeyID,
+		STSSecretAccessKey: credentials.SecretAccessKey,
+		STSSessionToken:    credentials.SessionToken,
+		STSIssuedAt:        issuedAt.Unix(),
+		STSExpiresAt:       credentials.Expiration.Unix(),
+		SessionStart:       sessionStart.Unix(),
+	}
+	encryptedClaims, err := encryptClaims(tokenClaims)
+	if err != nil {
+		return nil, "", err
+	}
+	return tokenClaims, encryptedClaims, nil
+}
+
+// NewEncryptedRefreshToken encrypts the content of the idp-refresh-token
+// cookie, which held the refresh token in clear before (fork note 32).
+func NewEncryptedRefreshToken(idpName, refreshToken string) (string, error) {
+	payload, err := json.Marshal(RefreshClaims{IDPName: idpName, RefreshToken: refreshToken})
+	if err != nil {
+		return "", err
+	}
+	ciphertext, err := encrypt(payload, refreshTokenAD)
+	if err != nil {
+		return "", err
+	}
+	return base64.StdEncoding.EncodeToString(ciphertext), nil
+}
+
+// DecryptRefreshToken reads an idp-refresh-token cookie made by
+// NewEncryptedRefreshToken.
+func DecryptRefreshToken(value string) (*RefreshClaims, error) {
+	decoded, err := base64.StdEncoding.DecodeString(value)
+	if err != nil {
+		return nil, err
+	}
+	plaintext, err := decrypt(decoded, refreshTokenAD)
+	if err != nil {
+		return nil, err
+	}
+	rc := &RefreshClaims{}
+	if err := json.Unmarshal(plaintext, rc); err != nil {
+		return nil, err
+	}
+	if rc.RefreshToken == "" {
+		return nil, errors.New("refresh token missing")
+	}
+	return rc, nil
+}
+
+// EncryptClaims encrypts session claims into a session cookie's value, as
+// a renewed OpenID session needs (fork note 32).
+func EncryptClaims(claims *TokenClaims) (string, error) {
+	return encryptClaims(claims)
 }
 
 // encryptClaims() receives the STS claims, concatenate them and encrypt them using AES-GCM

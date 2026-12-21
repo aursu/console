@@ -373,6 +373,15 @@ func AuthenticationMiddleware(next http.Handler) http.Handler {
 			return
 		}
 		sessionToken, _ := auth.DecryptToken(token)
+		// An OpenID session is renewed in the last third of its STS
+		// credentials' lifetime (fork note 32).
+		if claims, err := auth.ParseClaimsFromToken(string(sessionToken)); err == nil {
+			if renewed := renewOpenIDSession(w, r, claims); renewed != nil {
+				if b, err := sessionJSON(renewed); err == nil {
+					sessionToken = b
+				}
+			}
+		}
 		// All handlers handle appropriately to return errors
 		// based on their swagger rules, we do not need to
 		// additionally return error here, let the next ServeHTTPs

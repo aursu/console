@@ -32,6 +32,7 @@ import (
 	"github.com/minio/console/api/operations"
 	authApi "github.com/minio/console/api/operations/auth"
 	"github.com/minio/console/models"
+	"github.com/minio/console/pkg/auth"
 	"github.com/minio/console/pkg/auth/idp/oauth2"
 )
 
@@ -98,15 +99,21 @@ func logoutFromIDPProvider(r *http.Request, state string) error {
 		return err
 	}
 	providerCfg := minIOConfig().OpenIDProviders[requestItems.IDPName]
-	refreshToken, err := r.Cookie("idp-refresh-token")
+	refreshCookie, err := r.Cookie("idp-refresh-token")
 	if err != nil {
 		return err
+	}
+	// The cookie is encrypted since fork note 32; one set before holds the
+	// refresh token in clear.
+	refreshToken := refreshCookie.Value
+	if rc, err := auth.DecryptRefreshToken(refreshCookie.Value); err == nil {
+		refreshToken = rc.RefreshToken
 	}
 	if providerCfg.EndSessionEndpoint != "" {
 		params := url.Values{}
 		params.Add("client_id", providerCfg.ClientID)
 		params.Add("client_secret", providerCfg.ClientSecret)
-		params.Add("refresh_token", refreshToken.Value)
+		params.Add("refresh_token", refreshToken)
 		client := &http.Client{
 			Transport: GlobalTransport,
 		}
