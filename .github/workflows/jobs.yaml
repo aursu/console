@@ -35,6 +35,10 @@ jobs:
       - name: Check out code
         uses: actions/checkout@v4
 
+      # The console links to the fork, not to MinIO Inc. (fork note 36).
+      - name: No MinIO Inc. links
+        run: python3 -I -m unittest discover -s fork/test -p test_vendor_links.py -v
+
       - name: Set up Go from go.mod on ${{ matrix.os }}
         uses: actions/setup-go@v6
         with:
