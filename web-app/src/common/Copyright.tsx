@@ -21,7 +21,8 @@ export default function Copyright() {
   return (
     <Box className={"muted"} sx={{ textAlign: "center" }}>
       {"Copyright © "}
-      <a href="https://min.io/?ref=con">MinIO</a> {new Date().getFullYear()}
+      <a href="https://aursu.github.io/minio/">MinIO</a>{" "}
+      {new Date().getFullYear()}
       {"."}
     </Box>
   );

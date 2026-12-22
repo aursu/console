@@ -236,7 +236,7 @@ const LogsSearchMain = () => {
           <MissingIntegration
             entity={"Audit Logs"}
             iconComponent={<SearchIcon />}
-            documentationLink="https://min.io/docs/minio/windows/operations/monitoring/minio-logging.html?ref=con"
+            documentationLink="https://aursu.github.io/minio/operations/monitoring/minio-logging.html"
           />
         ) : (
           <Fragment>

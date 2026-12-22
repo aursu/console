@@ -189,14 +189,14 @@ const HelpMenu = () => {
       {helpItems &&
         helpItems.map((aHelpItem, idx) => (
           <Box className={"helpItemBlock"} key={`help-item-${aHelpItem}`}>
-            <HelpItem item={aHelpItem} displayImage={false} />
+            <HelpItem item={aHelpItem} />
           </Box>
         ))}
       <div style={{ padding: 16 }}>
         <MoreLink
           LeadingIcon={MinIOTierIcon}
           text={"Visit MinIO Documentation"}
-          link={"https://docs.min.io/?ref=con"}
+          link={"https://aursu.github.io/minio/"}
           color={"#C5293F"}
         />
       </div>
@@ -218,14 +218,6 @@ const HelpMenu = () => {
             <HelpItem item={aHelpItem} />
           </Box>
         ))}
-      <div style={{ padding: 16 }}>
-        <MoreLink
-          LeadingIcon={MinIOTierIcon}
-          text={"Visit MinIO Videos"}
-          link={"https://resources.min.io/l/library?contentType=video"}
-          color={"#C5293F"}
-        />
-      </div>
     </Box>
   );
   const helpContentBlog = (
@@ -244,14 +236,6 @@ const HelpMenu = () => {
             <HelpItem item={aHelpItem} />
           </Box>
         ))}
-      <div style={{ padding: 16 }}>
-        <MoreLink
-          LeadingIcon={MinIOTierIcon}
-          text={"Visit MinIO Blog"}
-          link={"https://blog.min.io/?ref=con"}
-          color={"#C5293F"}
-        />
-      </div>
     </Box>
   );
 
