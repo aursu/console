@@ -145,10 +145,10 @@ asked MinIO Inc.'s service.
   refusals of a foreign `repo` and of `filter` without a request.
 - `TestGetLatestRelease`: aursu/console URLs, the tag of the latest
   release, "no release" on 404, no tag from an error page.
-- Every link of the branch checked live on 2026-12-22: 211 URLs, all
-  answer except placeholders, test data and one StackOverflow comment link
-  (403 to scripts); anchors present on aursu.github.io pages; videos
-  public (home repo,
+- Every link of the branch checked live on 2026-12-22: 165 URLs (211
+  while the cards still had images), all answer except placeholders, test
+  data and one StackOverflow comment link (403 to scripts); anchors present
+  on aursu.github.io pages; videos public (home repo,
   `workspace/minio-fork/tools/aursu20-phase0/c6/`).
 - Browser (Playwright), the aursu.19 image with a server binary built
   against this branch: login page 0 MinIO Inc. links (aursu.19: 4);
