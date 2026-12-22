@@ -6,7 +6,9 @@ Checks the sources, not the network:
   ALLOWED with the reason;
 - helpTopics.json: documentation links go to aursu.github.io (or a listed
   third-party page), blog links only to a post on www.min.io/blog, video
-  links only to YouTube; no SUBNET topic is left;
+  links only to YouTube; no card has an image (the console's CSP blocks
+  them, and the browser should not fetch from third parties); no SUBNET
+  topic is left;
 - every help key a screen sets with a literal setHelpName("...") exists.
 
 Run from the repository root:
@@ -61,6 +63,8 @@ class VendorLinksTest(unittest.TestCase):
         self.assertEqual(SUBNET_KEYS & set(topics), set())
         bad = []
         for key, topic in topics.items():
+            for tab, links in topic.items():
+                bad += [f"{key} {tab} image {link['img']}" for link in links["links"] if "img" in link]
             for link in topic["docs"]["links"]:
                 if not link["url"].startswith(DOCS_HOSTS) or "subnet" in link["url"].lower():
                     bad.append(f"{key} docs {link['url']}")
@@ -70,8 +74,6 @@ class VendorLinksTest(unittest.TestCase):
             for link in topic["video"]["links"]:
                 if not link["url"].startswith("https://www.youtube.com/watch?v="):
                     bad.append(f"{key} video {link['url']}")
-                if not link["img"].startswith("https://i.ytimg.com/vi/"):
-                    bad.append(f"{key} video image {link['img']}")
         self.assertEqual(bad, [])
 
     def test_help_keys_exist(self):

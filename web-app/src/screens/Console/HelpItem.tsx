@@ -17,14 +17,12 @@
 import React, { Fragment } from "react";
 import { DocItem } from "./HelpMenu.types";
 import MoreLink from "../../common/MoreLink";
-import placeholderImg from "../../placeholderimage.png";
 
 interface IHelpItemProps {
   item: DocItem;
-  displayImage?: boolean;
 }
 
-const HelpItem = ({ item, displayImage = true }: IHelpItemProps) => {
+const HelpItem = ({ item }: IHelpItemProps) => {
   return (
     <Fragment>
       <div
@@ -33,24 +31,6 @@ const HelpItem = ({ item, displayImage = true }: IHelpItemProps) => {
           flexDirection: "row",
         }}
       >
-        {displayImage && (
-          <div style={{ paddingLeft: 16 }}>
-            <a href={item.url} target={"_blank"}>
-              <img
-                src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
-                alt={item.title}
-                style={{
-                  width: 208,
-                  height: 116,
-                  backgroundImage: `url(${item.img}), url(${placeholderImg})`,
-                  backgroundPosition: "center center",
-                  backgroundSize: "cover",
-                  backgroundRepeat: "no-repeat",
-                }}
-              />
-            </a>
-          </div>
-        )}
         <div style={{ flexGrow: 1, flexBasis: "auto", paddingLeft: 16 }}>
           <div
             style={{

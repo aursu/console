@@ -23,16 +23,23 @@ trace, watch, OIDC policies). Sphinx's numbered table-of-contents anchors
   did not exist (the menu fell back to `help`), get the topics of
   `bucket_detail_summary` and `groups_members`.
 - Blog and Video keep the links that are live (Alexander's rule), measured
-  on 2026-12-22: 20 posts, now at their final `www.min.io/blog/<slug>` with
-  the post's own image (the `blog.min.io` images all redirect to an HTML
-  page), and 26 public videos with the plain `i.ytimg.com/vi/<id>/hqdefault.jpg`
-  thumbnail. Gone: 19 posts whose redirect lands on the generic blog page,
+  on 2026-12-22: 20 posts, now at their final `www.min.io/blog/<slug>`, and
+  26 public videos. Gone: 19 posts whose redirect lands on the generic blog page,
   6 private or removed videos, the post and the video about SUBNET, and a
   post that only a SUBNET topic showed. The tab footers "Visit MinIO
   Videos" and "Visit MinIO Blog" (general pages) go; "Visit MinIO
   Documentation" goes to `aursu.github.io/minio/`.
-- The documentation tab never shows card images (`displayImage={false}`);
-  its `img` fields are emptied instead of pointing at `blog.min.io`.
+- **No card images** in any tab (D50, after the browser check): the
+  server's default Content-Security-Policy for the console is
+  `default-src 'self' …` with no `img-src`
+  (aursu/minio `internal/config/browser/browser.go`), so the browser never
+  loaded them. `HelpItem` drew a `data:` GIF (blocked too, so its alt text
+  showed over the card) on a background of the remote image and a bundled
+  "You are not able to load outside content" placeholder. The cards are
+  text now (title, summary, "Learn more"), as the documentation tab already
+  was; the `img` fields (570), the `displayImage` switch and
+  `placeholderimage.png` go. The admin's browser fetches nothing from
+  YouTube or MinIO Inc.'s CDN.
 - The `license` topic links the AGPL v3 text.
 
 **Login and common links.** Footer of the login page: Documentation
@@ -108,6 +115,10 @@ asked MinIO Inc.'s service.
   GitHub API gives the latest release directly.
 - **Delete `console update` until C7:** pointing it at aursu/console now
   stops it installing upstream and makes it work with the first release.
+- **Card images:** widening the server's default CSP (`img-src` for
+  YouTube, the blog CDN and `data:`) weakens a security default of every
+  deployment for third-party pictures; replacing only the `data:` GIF keeps
+  a placeholder that never turns into a picture.
 
 ## Limits
 
@@ -127,8 +138,7 @@ asked MinIO Inc.'s service.
   fork tests in `UI bundle`): no MinIO Inc. host in the UI sources, the Go
   sources or the systemd unit, except listed ones; help topics only link
   the fork's docs (or listed third-party pages), blog posts on
-  `www.min.io/blog`, YouTube videos with `i.ytimg.com` thumbnails; no SUBNET
-  topic; every literal `setHelpName` key exists. On `master` all three
+  `www.min.io/blog`, YouTube videos; no card image; no SUBNET topic; every literal `setHelpName` key exists. On `master` all three
   checks fail (957 MinIO Inc. URLs, 2 missing keys).
 - `TestReleases` (6): the request path and `Accept`, the mapping of
   GitHub's fields, `current`, `search`, drafts, an upstream error, and the
@@ -137,14 +147,15 @@ asked MinIO Inc.'s service.
   release, "no release" on 404, no tag from an error page.
 - Every link of the branch checked live on 2026-12-22: 211 URLs, all
   answer except placeholders, test data and one StackOverflow comment link
-  (403 to scripts); anchors present on aursu.github.io pages; images are
-  images; videos public (home repo,
+  (403 to scripts); anchors present on aursu.github.io pages; videos
+  public (home repo,
   `workspace/minio-fork/tools/aursu20-phase0/c6/`).
 - Browser (Playwright), the aursu.19 image with a server binary built
   against this branch: login page 0 MinIO Inc. links (aursu.19: 4);
   License screen shows the AGPL notice, no plans, no pop-up, 0 MinIO Inc.
   links (aursu.19: pop-up, plans, 3); help menu of the users screen 0
-  MinIO Inc. links besides 1 live post and no "Visit MinIO" links
-  (aursu.19: 11 and both).
+  MinIO Inc. links besides 1 live post, no "Visit MinIO" links, no card
+  image (aursu.19: 11, both, and broken cards: alt text over the
+  placeholder).
 - prettier, build warnings, knip, jest (41), golangci-lint 2.15.0 (0
   issues), `go test ./api/... ./cmd/... ./pkg/...`.

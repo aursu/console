@@ -189,7 +189,7 @@ const HelpMenu = () => {
       {helpItems &&
         helpItems.map((aHelpItem, idx) => (
           <Box className={"helpItemBlock"} key={`help-item-${aHelpItem}`}>
-            <HelpItem item={aHelpItem} displayImage={false} />
+            <HelpItem item={aHelpItem} />
           </Box>
         ))}
       <div style={{ padding: 16 }}>
