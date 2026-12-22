@@ -151,14 +151,14 @@ const AccessDetails = () => {
               Understand which{" "}
               <a
                 target="blank"
-                href="https://min.io/docs/minio/linux/administration/identity-access-management/policy-based-access-control.html#"
+                href="https://aursu.github.io/minio/administration/identity-access-management/policy-based-access-control.html"
               >
                 Policies
               </a>{" "}
               and{" "}
               <a
                 target="blank"
-                href="https://min.io/docs/minio/linux/administration/identity-access-management/minio-user-management.html"
+                href="https://aursu.github.io/minio/administration/identity-access-management/minio-user-management.html"
               >
                 Users
               </a>{" "}
