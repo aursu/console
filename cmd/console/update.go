@@ -63,15 +63,40 @@ func getUpdateReaderFromURL(u string, transport http.RoundTripper) (io.ReadClose
 	if err != nil {
 		return nil, -1, err
 	}
+	if resp.StatusCode != http.StatusOK {
+		resp.Body.Close()
+		return nil, -1, &updateHTTPError{url: u, status: resp.StatusCode}
+	}
 	return resp.Body, resp.ContentLength, nil
 }
 
-const defaultPubKey = "RWTx5Zr1tiHQLwG9keckT0c45M3AGeHD6IvimQHpyRywVWGbP1aVSGav"
+type updateHTTPError struct {
+	url    string
+	status int
+}
+
+func (e *updateHTTPError) Error() string {
+	return fmt.Sprintf("%s: %d %s", e.url, e.status, http.StatusText(e.status))
+}
+
+// The console updates itself from the aursu/console releases, signed with the
+// fork's minisign key (key ID 2E3AFDFB5DE980EF), not from minio/console
+// (fork note 36).
+var (
+	consoleLatestReleaseURL = "https://api.github.com/repos/aursu/console/releases/latest"
+	consoleDownloadURL      = "https://github.com/aursu/console/releases/download"
+)
+
+const defaultPubKey = "RWTvgOld+/06Lrk1N2l2Xl/dlFuXqfNFB94zvnrREww9vLNQix3OIt16"
+
+var errNoConsoleRelease = errors.New("no aursu/console release has been published yet")
 
 func getLatestRelease(tr http.RoundTripper) (string, error) {
-	releaseURL := "https://api.github.com/repos/minio/console/releases/latest"
-
-	body, _, err := getUpdateReaderFromURL(releaseURL, tr)
+	body, _, err := getUpdateReaderFromURL(consoleLatestReleaseURL, tr)
+	var httpErr *updateHTTPError
+	if errors.As(err, &httpErr) && httpErr.status == http.StatusNotFound {
+		return "", errNoConsoleRelease
+	}
 	if err != nil {
 		return "", fmt.Errorf("unable to access github release URL %w", err)
 	}
@@ -117,7 +142,7 @@ func updateInplace(_ *cli.Context) error {
 		return nil
 	}
 
-	consoleBin := fmt.Sprintf("https://github.com/minio/console/releases/download/%s/console-%s-%s", rel, runtime.GOOS, runtime.GOARCH)
+	consoleBin := fmt.Sprintf("%s/%s/console-%s-%s", consoleDownloadURL, rel, runtime.GOOS, runtime.GOARCH)
 	reader, length, err := getUpdateReaderFromURL(consoleBin, transport)
 	if err != nil {
 		return fmt.Errorf("unable to fetch binary from %s: %w", consoleBin, err)
