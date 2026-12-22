@@ -14,130 +14,91 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
-import React, { Fragment, useCallback, useEffect, useState } from "react";
-import { PageLayout, ProgressBar, Grid } from "mds";
-import { SubnetInfo } from "./types";
-import api from "../../../common/api";
-import LicensePlans from "./LicensePlans";
-import withSuspense from "../Common/Components/withSuspense";
-import { getLicenseConsent } from "./utils";
+import React, { Fragment, useEffect } from "react";
+import { AGPLV3DarkLogo, Box, PageLayout } from "mds";
 import PageHeaderWrapper from "../Common/PageHeaderWrapper/PageHeaderWrapper";
 import { setHelpName } from "../../../systemSlice";
 import { useAppDispatch } from "../../../store";
 
-const LicenseConsentModal = withSuspense(
-  React.lazy(() => import("./LicenseConsentModal")),
-);
+// The fork's license notice: the only place the UI shows the license
+// (fork note 36).
+const links = [
+  {
+    label: "GNU AGPL v3, full text",
+    url: "https://www.gnu.org/licenses/agpl-3.0.html",
+  },
+  {
+    label: "MinIO Console license file",
+    url: "https://github.com/aursu/console/blob/master/LICENSE",
+  },
+  {
+    label: "MinIO server license file",
+    url: "https://github.com/aursu/minio/blob/master/LICENSE",
+  },
+  {
+    label: "MinIO Console source code",
+    url: "https://github.com/aursu/console",
+  },
+  {
+    label: "MinIO server source code",
+    url: "https://github.com/aursu/minio",
+  },
+  {
+    label: "Frequently asked questions about the GNU licenses",
+    url: "https://www.gnu.org/licenses/gpl-faq.html",
+  },
+];
 
 const License = () => {
-  const [activateProductModal, setActivateProductModal] =
-    useState<boolean>(false);
-
-  const [licenseInfo, setLicenseInfo] = useState<SubnetInfo>();
-  const [currentPlanID, setCurrentPlanID] = useState<number>(0);
-  const [loadingLicenseInfo, setLoadingLicenseInfo] = useState<boolean>(false);
-  const [initialLicenseLoading, setInitialLicenseLoading] =
-    useState<boolean>(true);
-  useState<boolean>(false);
-  const [clusterRegistered, setClusterRegistered] = useState<boolean>(false);
-
-  const [isLicenseConsentOpen, setIsLicenseConsentOpen] =
-    useState<boolean>(false);
-
-  const closeModalAndFetchLicenseInfo = () => {
-    setActivateProductModal(false);
-    fetchLicenseInfo();
-  };
-
   const dispatch = useAppDispatch();
   useEffect(() => {
     dispatch(setHelpName("license"));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const isRegistered = licenseInfo && clusterRegistered;
-
-  const isAgplConsentDone = getLicenseConsent();
-
-  useEffect(() => {
-    const shouldConsent =
-      !isRegistered && !isAgplConsentDone && !initialLicenseLoading;
-
-    if (shouldConsent && !loadingLicenseInfo) {
-      setIsLicenseConsentOpen(true);
-    }
-  }, [
-    isRegistered,
-    isAgplConsentDone,
-    initialLicenseLoading,
-    loadingLicenseInfo,
-  ]);
-
-  const fetchLicenseInfo = useCallback(() => {
-    if (loadingLicenseInfo) {
-      return;
-    }
-    setLoadingLicenseInfo(true);
-    api
-      .invoke("GET", `/api/v1/subnet/info`)
-      .then((res: SubnetInfo) => {
-        if (res) {
-          if (res.plan === "STANDARD") {
-            setCurrentPlanID(1);
-          } else if (
-            ["ENTERPRISE", "ENTERPRISE-LITE", "ENTERPRISE-PLUS"].includes(
-              res.plan,
-            )
-          ) {
-            setCurrentPlanID(2);
-          } else {
-            setCurrentPlanID(1);
-          }
-          setLicenseInfo(res);
-        }
-        setClusterRegistered(true);
-        setLoadingLicenseInfo(false);
-      })
-      .catch(() => {
-        setClusterRegistered(false);
-        setLoadingLicenseInfo(false);
-      });
-  }, [loadingLicenseInfo]);
-
-  useEffect(() => {
-    if (initialLicenseLoading) {
-      fetchLicenseInfo();
-      setInitialLicenseLoading(false);
-    }
-  }, [fetchLicenseInfo, initialLicenseLoading, setInitialLicenseLoading]);
-
-  if (loadingLicenseInfo) {
-    return (
-      <Grid item xs={12}>
-        <ProgressBar />
-      </Grid>
-    );
-  }
-
   return (
     <Fragment>
-      <PageHeaderWrapper label="MinIO License and Support Plan" />
-
+      <PageHeaderWrapper label="License" />
       <PageLayout>
-        <LicensePlans
-          activateProductModal={activateProductModal}
-          closeModalAndFetchLicenseInfo={closeModalAndFetchLicenseInfo}
-          licenseInfo={licenseInfo}
-          currentPlanID={currentPlanID}
-          setActivateProductModal={setActivateProductModal}
-        />
-
-        <LicenseConsentModal
-          isOpen={isLicenseConsentOpen}
-          onClose={() => {
-            setIsLicenseConsentOpen(false);
+        <Box
+          withBorders
+          sx={{
+            maxWidth: 800,
+            "& .link-text": { color: "#2781B0", fontWeight: 600 },
+            "& .min-icon": { width: "188px", height: "62px" },
           }}
-        />
+        >
+          <Box sx={{ marginBottom: 24 }}>
+            <AGPLV3DarkLogo />
+          </Box>
+          <p>
+            MinIO Console and the MinIO server of this deployment are free
+            software, built from the aursu forks of MinIO. They are licensed
+            under the GNU Affero General Public License, version 3 (GNU AGPL
+            v3).
+          </p>
+          <p>
+            The license lets you run, study, share and change the software. If
+            you run a modified version and let users interact with it over a
+            network, you must offer those users its source code (section 13 of
+            the license).
+          </p>
+          <ul>
+            {links.map((link) => (
+              <li key={link.url}>
+                {link.label}:{" "}
+                <a
+                  className={"link-text"}
+                  href={link.url}
+                  target={"_blank"}
+                  rel={"noopener"}
+                >
+                  {link.url}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </Box>
       </PageLayout>
     </Fragment>
   );

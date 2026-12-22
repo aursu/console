@@ -86,10 +86,7 @@ const validateItem = (item: IMenuItem) => {
   return false;
 };
 
-export const validRoutes = (
-  features: string[] | null | undefined,
-  licenseNotification: boolean = false,
-) => {
+export const validRoutes = (features: string[] | null | undefined) => {
   const ldapIsEnabled = (features && features.includes("ldap-idp")) || false;
   const kmsIsEnabled = (features && features.includes("kms")) || false;
 
@@ -112,7 +109,7 @@ export const validRoutes = (
     },
     {
       group: "User",
-      path: "https://min.io/docs/minio/linux/index.html?ref=con",
+      path: "https://aursu.github.io/minio/",
       name: "Documentation",
       icon: <DocumentationIcon />,
       forceDisplay: true,
@@ -231,7 +228,6 @@ export const validRoutes = (
       name: "License",
       id: "license",
       icon: <LicenseIcon />,
-      badge: licenseNotification,
       forceDisplay: true,
     },
   ];
