@@ -84,7 +84,7 @@ func TestSessionTokenValid(t *testing.T) {
 }
 
 func TestRefreshTokenCookie(t *testing.T) {
-	enc, err := NewEncryptedRefreshToken("kc", "refresh-123")
+	enc, err := NewEncryptedRefreshToken(RefreshClaims{IDPName: "kc", RefreshToken: "refresh-123", SessionStart: 1700000000, RevokeType: "console-01"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestRefreshTokenCookie(t *testing.T) {
 		t.Fatal("the refresh token is visible in the cookie")
 	}
 	rc, err := DecryptRefreshToken(enc)
-	if err != nil || rc.IDPName != "kc" || rc.RefreshToken != "refresh-123" {
+	if err != nil || rc.IDPName != "kc" || rc.RefreshToken != "refresh-123" || rc.SessionStart != 1700000000 || rc.RevokeType != "console-01" {
 		t.Fatalf("DecryptRefreshToken = %+v, %v", rc, err)
 	}
 	// A session cookie is not a refresh cookie, and the reverse.

@@ -23,6 +23,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -49,6 +50,11 @@ const (
 	// not offered again, so that every request of a session the IdP ended
 	// does not ask it again.
 	refusedRenewalPause = time.Minute
+	// renewalReuse is how long a renewal answers the cookies it replaced
+	// with its result: a request sent with them before the browser got the
+	// new ones must not offer the refresh token again, which an IdP that
+	// rotates refresh tokens has revoked (fork note 39).
+	renewalReuse = time.Minute
 )
 
 var (
@@ -60,7 +66,69 @@ var (
 	// refusedRenewals holds, by refresh cookie hash, until when a refused
 	// refresh token is not offered again.
 	refusedRenewals = map[string]time.Time{}
+
+	recentRenewalsMu sync.Mutex
+	// recentRenewals holds, by the replaced refresh cookie's hash, the
+	// renewals of the last renewalReuse (fork note 39).
+	recentRenewals = map[string]recentRenewal{}
 )
+
+// recentRenewal is a renewal's result and until when it is reused.
+type recentRenewal struct {
+	renewed *renewedSession
+	until   time.Time
+}
+
+// refreshCookieKey is the key a refresh cookie's renewal state is kept
+// under: the hash of its value.
+func refreshCookieKey(value string) string {
+	sum := sha256.Sum256([]byte(value))
+	return hex.EncodeToString(sum[:])
+}
+
+// maxCookieSize is the longest cookie, name and value, browsers keep: a
+// longer one is dropped.
+const maxCookieSize = 4096
+
+// refreshCookieFits tells whether a refresh cookie for refreshToken, of a
+// session signed in now with revokeType, fits in a browser (fork note 40).
+func refreshCookieFits(idpName, refreshToken, revokeType string) bool {
+	value, err := auth.NewEncryptedRefreshToken(auth.RefreshClaims{
+		IDPName: idpName, RefreshToken: refreshToken, SessionStart: time.Now().Unix(), RevokeType: revokeType,
+	})
+	return err == nil && len("idp-refresh-token=")+len(value) <= maxCookieSize
+}
+
+// renewalAllowed tells whether a request may renew its session: not a
+// WebSocket upgrade, whose 101 answer drops the new cookies, nor the
+// logout, which ends the session (fork note 39).
+func renewalAllowed(path string) bool {
+	return !strings.HasPrefix(path, wsBasePath+"/") && path != "/api/v1/logout"
+}
+
+// reusedRenewal returns the renewal made with the refresh cookie behind
+// key in the last renewalReuse, or nil.
+func reusedRenewal(key string, now time.Time) *renewedSession {
+	recentRenewalsMu.Lock()
+	defer recentRenewalsMu.Unlock()
+	if r, ok := recentRenewals[key]; ok && now.Before(r.until) {
+		return r.renewed
+	}
+	return nil
+}
+
+// rememberRenewal keeps a renewal for renewalReuse, and drops the entries
+// whose time is over.
+func rememberRenewal(key string, renewed *renewedSession, now time.Time) {
+	recentRenewalsMu.Lock()
+	defer recentRenewalsMu.Unlock()
+	for k, r := range recentRenewals {
+		if !now.Before(r.until) {
+			delete(recentRenewals, k)
+		}
+	}
+	recentRenewals[key] = recentRenewal{renewed: renewed, until: now.Add(renewalReuse)}
+}
 
 // renewedSession is a renewal's result.
 type renewedSession struct {
@@ -110,7 +178,7 @@ func pauseRenewal(key string, now time.Time) {
 // has, and fails as before when they have expired.
 func renewOpenIDSession(w http.ResponseWriter, r *http.Request, claims *auth.TokenClaims) *auth.TokenClaims {
 	now := time.Now()
-	if !renewalDue(claims, now) {
+	if !renewalAllowed(r.URL.Path) || !renewalDue(claims, now) {
 		return nil
 	}
 	until := time.Unix(claims.SessionStart, 0).Add(token.GetConsoleSTSDuration())
@@ -122,8 +190,7 @@ func renewOpenIDSession(w http.ResponseWriter, r *http.Request, claims *auth.Tok
 	if err != nil {
 		return nil
 	}
-	sum := sha256.Sum256([]byte(cookie.Value))
-	key := hex.EncodeToString(sum[:])
+	key := refreshCookieKey(cookie.Value)
 	if renewalPaused(key, now) {
 		return nil
 	}
@@ -132,15 +199,24 @@ func renewOpenIDSession(w http.ResponseWriter, r *http.Request, claims *auth.Tok
 		// A cookie set before fork note 32 holds the token in clear.
 		return nil
 	}
-	v, err, _ := renewals.Do(key, func() (any, error) {
-		return renewSession(r, rc, claims, longest, until)
-	})
-	if err != nil {
-		pauseRenewal(key, now)
-		LogError("console session renewal with IdP %q failed: %v", rc.IDPName, err)
+	if !rc.BelongsTo(claims) {
+		// Another session's refresh cookie, or one set before fork note
+		// 38: it does not renew this session.
 		return nil
 	}
-	renewed := v.(*renewedSession)
+	renewed := reusedRenewal(key, now)
+	if renewed == nil {
+		v, err, _ := renewals.Do(key, func() (any, error) {
+			return renewSession(r, rc, claims, longest, until)
+		})
+		if err != nil {
+			pauseRenewal(key, now)
+			LogError("console session renewal with IdP %q failed: %v", rc.IDPName, err)
+			return nil
+		}
+		renewed = v.(*renewedSession)
+		rememberRenewal(key, renewed, now)
+	}
 	sessionCookie := openIDSessionCookie("token", renewed.session, renewed.until)
 	http.SetCookie(w, &sessionCookie)
 	refreshCookie := openIDSessionCookie("idp-refresh-token", renewed.refresh, renewed.until)
@@ -191,7 +267,9 @@ func renewSession(r *http.Request, rc *auth.RefreshClaims, claims *auth.TokenCla
 	if refreshToken == "" {
 		refreshToken = rc.RefreshToken
 	}
-	refresh, err := auth.NewEncryptedRefreshToken(rc.IDPName, refreshToken)
+	refresh, err := auth.NewEncryptedRefreshToken(auth.RefreshClaims{
+		IDPName: rc.IDPName, RefreshToken: refreshToken, SessionStart: rc.SessionStart, RevokeType: rc.RevokeType,
+	})
 	if err != nil {
 		return nil, err
 	}
