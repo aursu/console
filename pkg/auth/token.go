@@ -92,10 +92,23 @@ func NewSessionRevokeType() (string, error) {
 }
 
 // RefreshClaims is the content of the idp-refresh-token cookie: the IdP's
-// refresh token and the name of the IdP that issued it (fork note 32).
+// refresh token and the name of the IdP that issued it (fork note 32),
+// and the session the cookie belongs to (fork note 38).
 type RefreshClaims struct {
 	IDPName      string `json:"idp"`
 	RefreshToken string `json:"rt"`
+	// SessionStart and RevokeType are those of the session cookie issued
+	// with this one.
+	SessionStart int64  `json:"ss,omitempty"`
+	RevokeType   string `json:"trt,omitempty"`
+}
+
+// BelongsTo tells whether the refresh cookie was issued with the session
+// of claims: a refresh cookie renews only its own session (fork note 38).
+// A cookie set before that note belongs to none.
+func (rc *RefreshClaims) BelongsTo(claims *TokenClaims) bool {
+	return rc.SessionStart != 0 && rc.RevokeType != "" &&
+		rc.SessionStart == claims.SessionStart && rc.RevokeType == claims.RevokeType
 }
 
 // refreshTokenAD is the associated data of the refresh cookie's
@@ -204,8 +217,8 @@ func NewEncryptedTokenForOpenID(credentials *credentials.Value, issuedAt, sessio
 
 // NewEncryptedRefreshToken encrypts the content of the idp-refresh-token
 // cookie, which held the refresh token in clear before (fork note 32).
-func NewEncryptedRefreshToken(idpName, refreshToken string) (string, error) {
-	payload, err := json.Marshal(RefreshClaims{IDPName: idpName, RefreshToken: refreshToken})
+func NewEncryptedRefreshToken(rc RefreshClaims) (string, error) {
+	payload, err := json.Marshal(rc)
 	if err != nil {
 		return "", err
 	}

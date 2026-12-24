@@ -126,20 +126,34 @@ func sessionRequest(t *testing.T, issuedAgo, expiresIn time.Duration, start time
 		STSIssuedAt:        now.Add(-issuedAgo).Unix(),
 		STSExpiresAt:       now.Add(expiresIn).Unix(),
 		SessionStart:       start.Unix(),
-		RevokeType:         "console-0123456789abcdef",
+		RevokeType:         testRevokeType,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if refreshCookie == "" {
-		if refreshCookie, err = auth.NewEncryptedRefreshToken("kc", "rt-1"); err != nil {
-			t.Fatal(err)
-		}
+		refreshCookie = boundRefresh(t, "rt-1", start)
 	}
 	r := httptest.NewRequest(http.MethodGet, "/api/v1/session", nil)
 	r.AddCookie(&http.Cookie{Name: "token", Value: session})
 	r.AddCookie(&http.Cookie{Name: "idp-refresh-token", Value: refreshCookie})
 	return r
+}
+
+// testRevokeType is the revoke type of the sessions sessionRequest makes.
+const testRevokeType = "console-0123456789abcdef"
+
+// boundRefresh is a refresh cookie for refreshToken that belongs to the
+// session sessionRequest makes with start (fork note 38).
+func boundRefresh(t *testing.T, refreshToken string, start time.Time) string {
+	t.Helper()
+	v, err := auth.NewEncryptedRefreshToken(auth.RefreshClaims{
+		IDPName: "kc", RefreshToken: refreshToken, SessionStart: start.Unix(), RevokeType: testRevokeType,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
 }
 
 // serve runs r through AuthenticationMiddleware and returns the response
@@ -244,10 +258,7 @@ func TestRenewOpenIDSession(t *testing.T) {
 	t.Run("refused by the IdP, then paused", func(t *testing.T) {
 		s.refuse.Store(true)
 		defer s.refuse.Store(false)
-		refresh, err := auth.NewEncryptedRefreshToken("kc", "rt-ended")
-		if err != nil {
-			t.Fatal(err)
-		}
+		refresh := boundRefresh(t, "rt-ended", signedIn)
 		hits := s.idpHits.Load()
 		w, seen := serve(t, sessionRequest(t, 11*time.Minute, 4*time.Minute, signedIn, refresh))
 		if seen == nil || seen.STSAccessKeyID != "AK1" || responseCookie(w, "token") != nil {
@@ -268,10 +279,7 @@ func TestRenewOpenIDSession(t *testing.T) {
 	t.Run("concurrent requests share one renewal", func(t *testing.T) {
 		s.idpDelay.Store(int64(200 * time.Millisecond))
 		defer s.idpDelay.Store(0)
-		refresh, err := auth.NewEncryptedRefreshToken("kc", "rt-1")
-		if err != nil {
-			t.Fatal(err)
-		}
+		refresh := boundRefresh(t, "rt-1", signedIn)
 		hits := s.idpHits.Load()
 		var wg sync.WaitGroup
 		var renewed atomic.Int32

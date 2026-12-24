@@ -346,14 +346,16 @@ func getLoginOauth2AuthResponse(params authApi.LoginOauth2AuthParams, openIDProv
 		// we read state
 		rState := *lr.State
 
+		// A state that does not decode, or names no configured IdP, is
+		// refused as invalid (fork note 41).
 		decodedRState, err := base64.StdEncoding.DecodeString(rState)
 		if err != nil {
-			return nil, ErrorWithContext(ctx, err)
+			return nil, ErrorWithContext(ctx, oauth2.ErrStateInvalid)
 		}
 
 		var requestItems oauth2.LoginURLParams
 		if err = json.Unmarshal(decodedRState, &requestItems); err != nil {
-			return nil, ErrorWithContext(ctx, err)
+			return nil, ErrorWithContext(ctx, oauth2.ErrStateInvalid)
 		}
 
 		IDPName := requestItems.IDPName
@@ -361,7 +363,7 @@ func getLoginOauth2AuthResponse(params authApi.LoginOauth2AuthParams, openIDProv
 
 		providerCfg, ok := openIDProviders[IDPName]
 		if !ok {
-			return nil, ErrorWithContext(ctx, fmt.Errorf("selected IDP %s does not exist", IDPName))
+			return nil, ErrorWithContext(ctx, oauth2.ErrStateInvalid)
 		}
 
 		// Initialize new identity provider with new oauth2Client per IDPName
@@ -376,6 +378,9 @@ func getLoginOauth2AuthResponse(params authApi.LoginOauth2AuthParams, openIDProv
 			return nil, ErrorWithContext(ctx, err)
 		}
 		oauth2Client.RevokeType = revokeType
+		oauth2Client.RefreshTokenFits = func(refreshToken string) bool {
+			return refreshCookieFits(IDPName, refreshToken, revokeType)
+		}
 		identityProvider := auth.IdentityProvider{
 			KeyFunc: providerCfg.GetStateKeyFunc(),
 			Client:  oauth2Client,
@@ -415,7 +420,9 @@ func getLoginOauth2AuthResponse(params authApi.LoginOauth2AuthParams, openIDProv
 			LogError("error authenticating user: %v", err)
 			return nil, ErrorWithContext(ctx, ErrInvalidLogin)
 		}
-		refresh, err := auth.NewEncryptedRefreshToken(IDPName, refreshToken)
+		refresh, err := auth.NewEncryptedRefreshToken(auth.RefreshClaims{
+			IDPName: IDPName, RefreshToken: refreshToken, SessionStart: now.Unix(), RevokeType: revokeType,
+		})
 		if err != nil {
 			return nil, ErrorWithContext(ctx, err)
 		}

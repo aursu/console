@@ -116,9 +116,12 @@ type Provider struct {
 	RefreshToken string
 	// RevokeType is the token revoke type the session's STS credentials
 	// are issued with (fork note 33).
-	RevokeType   string
-	oauth2Config Configuration
-	client       *http.Client
+	RevokeType string
+	// RefreshTokenFits tells whether a refresh token fits in the
+	// session's refresh cookie; nil means it does (fork note 40).
+	RefreshTokenFits func(refreshToken string) bool
+	oauth2Config     Configuration
+	client           *http.Client
 }
 
 // DefaultDerivedKey is the key used to compute the HMAC for signing the oauth state parameter
@@ -361,9 +364,36 @@ func (client *Provider) VerifyIdentity(ctx context.Context, code, state, nonce, 
 	}
 	exchange := func() (*xoauth2.Token, error) {
 		customCtx := context.WithValue(ctx, oauth2.HTTPClient, client.client)
-		return client.oauth2Config.Exchange(customCtx, code)
+		signIn, err := client.oauth2Config.Exchange(customCtx, code)
+		if err != nil || signIn.RefreshToken == "" {
+			return signIn, err
+		}
+		return client.renewableAtSignIn(customCtx, signIn), nil
 	}
 	return client.stsCredentials(roleARN, exchange, token.GetConsoleSTSDuration()), nil
+}
+
+// renewableAtSignIn returns the tokens of a session the console can renew
+// (fork note 40): the IdP answers a refresh with an id_token, which the
+// renewal needs for its STS request, and the refresh token fits in the
+// refresh cookie. It refreshes once now and returns the refreshed tokens,
+// since an IdP that rotates refresh tokens has then revoked the first
+// one. Otherwise it returns the sign-in's tokens without their refresh
+// token: a session that is not renewed, as before fork note 32.
+func (client *Provider) renewableAtSignIn(ctx context.Context, signIn *xoauth2.Token) *xoauth2.Token {
+	notRenewable := *signIn
+	notRenewable.RefreshToken = ""
+	refreshed, err := client.oauth2Config.TokenSource(ctx, &xoauth2.Token{RefreshToken: signIn.RefreshToken}).Token()
+	if err != nil {
+		return &notRenewable
+	}
+	if idToken, _ := refreshed.Extra("id_token").(string); idToken == "" {
+		return &notRenewable
+	}
+	if client.RefreshTokenFits != nil && !client.RefreshTokenFits(refreshed.RefreshToken) {
+		return &notRenewable
+	}
+	return refreshed
 }
 
 // Renew exchanges the IdP's refresh token for new tokens and returns STS
@@ -399,12 +429,20 @@ func (client *Provider) VerifyIdentityForOperator(ctx context.Context, code, sta
 // (fork note 34, D39).
 const StateLifetime = 30 * time.Minute
 
+// StateError is an SSO state the console refuses: the client's request is
+// wrong, so it is answered 400 (fork note 41).
+type StateError struct{ msg string }
+
+func (e *StateError) Error() string { return e.msg }
+
 // State errors. They name no secret: before fork note 34 the HMAC error
 // gave the expected HMAC, which signed any state.
 var (
-	errStateInvalid      = errors.New("SSO state is invalid, sign in again")
-	errStateExpired      = errors.New("SSO state has expired, sign in again")
-	errStateOtherBrowser = errors.New("SSO state was issued to another browser, sign in again")
+	// ErrStateInvalid is also the error of a state that does not decode.
+	ErrStateInvalid      = &StateError{"SSO state is invalid, sign in again"}
+	errStateInvalid      = ErrStateInvalid
+	errStateExpired      = &StateError{"SSO state has expired, sign in again"}
+	errStateOtherBrowser = &StateError{"SSO state was issued to another browser, sign in again"}
 )
 
 // NonceHash is the form of a browser's SSO nonce the state carries.

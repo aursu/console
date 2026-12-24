@@ -24,6 +24,7 @@ import (
 	"github.com/minio/minio-go/v7"
 
 	"github.com/minio/console/models"
+	"github.com/minio/console/pkg/auth/idp/oauth2"
 	"github.com/minio/madmin-go/v3"
 )
 
@@ -125,6 +126,13 @@ func ErrorWithContext(ctx context.Context, err ...interface{}) *CodedAPIError {
 				detailedMessage = ""
 				errorCode = 401
 				errorMessage = err1.Error()
+			}
+			// An SSO state the console refuses is the client's error
+			// (fork note 41).
+			var stateErr *oauth2.StateError
+			if errors.As(err1, &stateErr) {
+				errorCode = 400
+				errorMessage = stateErr.Error()
 			}
 			if strings.Contains(err1.Error(), ErrLoginNotAllowed.Error()) {
 				detailedMessage = ""
